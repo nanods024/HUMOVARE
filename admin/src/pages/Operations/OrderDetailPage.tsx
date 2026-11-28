@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft, Banknote, Bike, Check, CheckCircle2, Clock, Copy, Home, Info, Mail, MapPin, MessageSquare,
-  Package, Phone, Receipt, Smartphone, StickyNote, Trash2, Truck, User, XCircle, type LucideIcon,
+  Package, Phone, Printer, Receipt, Smartphone, StickyNote, Trash2, Truck, User, XCircle, type LucideIcon,
 } from 'lucide-react';
 
-import { ordersApi } from '@/api/endpoints';
+import { ordersApi, settingsApi } from '@/api/endpoints';
 import { getErrorMessage } from '@/api/client';
 import { queryKeys } from '@/lib/queryKeys';
 import { TRANSITIONS } from '@/lib/orderStatus';
@@ -23,6 +23,7 @@ import { DeleteOrderDialog } from '@/components/orders/DeleteOrderDialog';
 import { OrderEmailsPanel } from '@/components/orders/OrderEmailsPanel';
 import { OrderShipmentPanel } from '@/components/orders/OrderShipmentPanel';
 import { OrderPaymentPanel } from '@/components/orders/OrderPaymentPanel';
+import { ShippingLabel } from '@/components/orders/ShippingLabel';
 
 /** The journey a parcel takes, left to right. */
 const STEPS: { status: OrderStatus; label: string; icon: LucideIcon }[] = [
@@ -178,6 +179,8 @@ export function OrderDetailPage() {
   const canUpdate = can(P.ORDERS_UPDATE);
   const canDelete = isSuperAdmin && can(P.ORDERS_DELETE);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const stopPrinting = useCallback(() => setIsPrinting(false), []);
 
   const [nextStatus, setNextStatus] = useState<OrderStatus | ''>('');
   const [statusNote, setStatusNote] = useState('');
@@ -188,6 +191,16 @@ export function OrderDetailPage() {
     queryKey: queryKeys.orders.detail(id),
     queryFn: () => ordersApi.get(id),
     enabled: Boolean(id),
+  });
+
+  // The label's return address. Admins without settings access still get a
+  // label, just with the store name and no street address.
+  const canReadSettings = can(P.SETTINGS_READ);
+  const { data: settingsData } = useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: settingsApi.get,
+    enabled: canReadSettings,
+    staleTime: 5 * 60 * 1000,
   });
 
   const invalidate = () => {
@@ -508,10 +521,16 @@ export function OrderDetailPage() {
             <Panel
               title="Customer & delivery"
               actions={
-                <Button variant="ghost" size="sm" onClick={copyAddress}>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  Copy
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => setIsPrinting(true)} title="Print a 4 × 6 inch shipping label">
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Print label
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={copyAddress}>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy
+                  </Button>
+                </div>
               }
             >
               <div className="space-y-3 p-5 text-sm">
@@ -658,6 +677,9 @@ export function OrderDetailPage() {
         onClose={() => setIsDeleting(false)}
         onDeleted={() => navigate('/orders', { replace: true })}
       />
+      {isPrinting && (
+        <ShippingLabel order={order} store={settingsData?.settings ?? null} onDone={stopPrinting} />
+      )}
     </>
   );
 }
