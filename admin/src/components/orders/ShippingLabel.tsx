@@ -68,22 +68,32 @@ export function ShippingLabel({
 }) {
   const barcodeRef = useRef<SVGSVGElement>(null);
   const address = order.shippingAddress;
-  const isCod = order.paymentMethod === 'COD';
+  const isPaid = order.paymentStatus === 'PAID';
+  // Only an unpaid COD order asks the courier for cash; a COD order already
+  // marked paid must never be collected twice.
+  const collectCash = order.paymentMethod === 'COD' && !isPaid;
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
 
   // Draw the barcode before the print dialog snapshots the page.
   useLayoutEffect(() => {
     const svg = barcodeRef.current;
     if (!svg) return;
-    JsBarcode(svg, order.orderNumber, {
-      format: 'CODE128',
-      width: 2,
-      height: 60,
-      margin: 0,
-      displayValue: true,
-      fontSize: 14,
-      textMargin: 2,
-    });
+    try {
+      JsBarcode(svg, order.orderNumber, {
+        format: 'CODE128',
+        width: 2,
+        height: 60,
+        margin: 0,
+        displayValue: true,
+        fontSize: 14,
+        textMargin: 2,
+      });
+    } catch {
+      // An order number CODE128 cannot encode must not take the page down;
+      // the label still carries it in text above.
+      svg.replaceChildren();
+      return;
+    }
     // A viewBox lets the barcode scale to the label width without distorting.
     const width = svg.getAttribute('width');
     const height = svg.getAttribute('height');
@@ -143,16 +153,21 @@ export function ShippingLabel({
           </div>
         </div>
 
-        <div className={`sl-box sl-pay${isCod ? ' cod' : ''}`}>
-          {isCod ? (
+        <div className={`sl-box sl-pay${collectCash ? ' cod' : ''}`}>
+          {collectCash ? (
             <>
               <div className="sl-pay-title">COD · COLLECT {formatPrice(order.total)}</div>
               <div className="sl-pay-sub">Cash on delivery — collect the exact amount</div>
             </>
+          ) : isPaid ? (
+            <>
+              <div className="sl-pay-title">{order.paymentMethod === 'COD' ? 'PAID' : 'PREPAID'}</div>
+              <div className="sl-pay-sub">Do not collect any cash</div>
+            </>
           ) : (
             <>
-              <div className="sl-pay-title">PREPAID</div>
-              <div className="sl-pay-sub">Do not collect any cash</div>
+              <div className="sl-pay-title">PAYMENT PENDING</div>
+              <div className="sl-pay-sub">Online payment not confirmed — do not collect cash</div>
             </>
           )}
         </div>

@@ -522,7 +522,7 @@ export function OrderDetailPage() {
               title="Customer & delivery"
               actions={
                 <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => setIsPrinting(true)} title="Print a 4 × 6 inch shipping label">
+                  <Button variant="ghost" size="sm" onClick={() => (isPrinting ? window.print() : setIsPrinting(true))} title="Print a 4 × 6 inch shipping label">
                     <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                     Print label
                   </Button>
