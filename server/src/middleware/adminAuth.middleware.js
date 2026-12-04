@@ -143,7 +143,7 @@ export function requireCsrf(req, _res, next) {
 
   if (!cookieToken || !headerToken || cookieToken !== headerToken) {
     auditDenial(req, 'csrf');
-    return next(ApiError.forbidden('Invalid or missing CSRF token'));
+    return next(ApiError.forbidden('Invalid or missing CSRF token', { code: 'CSRF_INVALID' }));
   }
 
   return next();

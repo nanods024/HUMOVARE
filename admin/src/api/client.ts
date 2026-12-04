@@ -84,7 +84,9 @@ http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const isMutation = !['get', 'head', 'options'].includes((config.method ?? 'get').toLowerCase());
 
   if (isMutation) {
-    const token = csrfToken ?? readCsrfCookie();
+    // The cookie first: it always holds the newest token. Another admin tab
+    // refreshing the session rotates it, which leaves this tab's copy stale.
+    const token = readCsrfCookie() ?? csrfToken;
     if (token) config.headers['X-CSRF-Token'] = token;
   }
 
@@ -144,6 +146,17 @@ http.interceptors.response.use(
       const ok = await refreshPromise;
       refreshPromise = null;
 
+      if (ok) return http.request(original);
+      onUnauthorised?.(lastRefreshFailure ?? code);
+    }
+
+    // The CSRF token went stale (e.g. rotated by another tab): get a fresh
+    // session and token, then try the request once more.
+    if (status === 403 && code === 'CSRF_INVALID' && original && !original._retried) {
+      original._retried = true;
+      refreshPromise = refreshPromise ?? refreshSession();
+      const ok = await refreshPromise;
+      refreshPromise = null;
       if (ok) return http.request(original);
       onUnauthorised?.(lastRefreshFailure ?? code);
     }
