@@ -9,7 +9,7 @@ import { formatDate, formatDateTime, formatPrice } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
-import { Select, Textarea } from '@/components/ui/Input';
+import { Textarea } from '@/components/ui/Input';
 import type { Order, ReturnPhotoUpload, ReturnRequest, ReturnStatus } from '@/types';
 
 /** The steps a return moves through, as the customer reads them. */
@@ -335,10 +335,16 @@ function ReturnForm({
 
   const problem = chosen.length === 0 ? 'Choose at least one item.' : !reason ? 'Choose a reason.' : null;
 
+  const toggleItem = (index: number) =>
+    setQuantities((current) => ({ ...current, [index]: (current[index] ?? 0) > 0 ? 0 : 1 }));
+  const changeQuantity = (index: number, delta: number, max: number) =>
+    setQuantities((current) => ({ ...current, [index]: Math.min(max, Math.max(1, (current[index] ?? 1) + delta)) }));
+  const units = chosen.reduce((sum, line) => sum + line.quantity, 0);
+
   return (
     <Modal isOpen onClose={onClose} title="Request a return" size="lg">
       <form
-        className="space-y-5"
+        className="flex min-h-full flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           if (problem) return setError(problem);
@@ -346,130 +352,192 @@ function ReturnForm({
           submit.mutate();
         }}
       >
-        <fieldset>
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-subtle">Which items?</legend>
-          <ul className="divide-y divide-line rounded-xl border border-line">
-            {order.items.map((item, index) => {
-              const max = allowed.get(index) ?? 0;
-              const value = quantities[index] ?? 0;
-              return (
-                <li key={`${item.sku}-${index}`} className={cn('flex items-center gap-3 p-3', max === 0 && 'opacity-50')}>
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[rgb(var(--color-primary))]"
-                    checked={value > 0}
-                    disabled={max === 0}
-                    onChange={(event) => setQuantities((current) => ({ ...current, [index]: event.target.checked ? 1 : 0 }))}
-                    aria-label={`Return ${item.name}`}
-                  />
-                  {item.image ? (
-                    <img src={item.image} alt="" className="h-14 w-11 shrink-0 rounded-lg object-cover" />
-                  ) : (
-                    <span className="h-14 w-11 shrink-0 rounded-lg bg-surface" />
-                  )}
-                  <span className="min-w-0 flex-1 text-sm">
-                    <span className="block truncate font-medium">{item.name}</span>
-                    <span className="text-xs text-ink-muted">
-                      {item.color} · Size {item.size} · {formatPrice(item.price)} each
-                      {max === 0 && ' · already being returned'}
-                    </span>
-                  </span>
-                  {value > 0 && max > 1 && (
-                    <select
-                      value={value}
-                      onChange={(event) => setQuantities((current) => ({ ...current, [index]: Number(event.target.value) }))}
-                      className="h-9 rounded-lg border border-line bg-canvas px-2 text-sm"
-                      aria-label={`How many of ${item.name}`}
+        <div className="flex-1 space-y-7 px-5 py-6 sm:px-7">
+          {/* 1 · Items */}
+          <FormStep number={1} title="Choose the items" hint="Tap an item to select it.">
+            <ul className="space-y-2.5">
+              {order.items.map((item, index) => {
+                const max = allowed.get(index) ?? 0;
+                const value = quantities[index] ?? 0;
+                const selected = value > 0;
+                return (
+                  <li key={`${item.sku}-${index}`}>
+                    <div
+                      role="checkbox"
+                      aria-checked={selected}
+                      aria-disabled={max === 0}
+                      tabIndex={max === 0 ? -1 : 0}
+                      onClick={() => max > 0 && toggleItem(index)}
+                      onKeyDown={(event) => {
+                        if (max > 0 && (event.key === ' ' || event.key === 'Enter')) {
+                          event.preventDefault();
+                          toggleItem(index);
+                        }
+                      }}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-3.5 rounded-2xl border-2 p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                        selected ? 'border-primary bg-primary/[0.04]' : 'border-line hover:border-ink-subtle',
+                        max === 0 && 'cursor-not-allowed opacity-50 hover:border-line',
+                      )}
                     >
-                      {Array.from({ length: max }, (_, n) => n + 1).map((n) => (
-                        <option key={n} value={n}>{n}</option>
-                      ))}
-                    </select>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+                      <span
+                        className={cn(
+                          'grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition-colors',
+                          selected ? 'border-primary bg-primary text-white' : 'border-line',
+                        )}
+                        aria-hidden="true"
+                      >
+                        {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+                      </span>
+                      {item.image ? (
+                        <img src={item.image} alt="" className="h-16 w-12 shrink-0 rounded-lg object-cover" />
+                      ) : (
+                        <span className="h-16 w-12 shrink-0 rounded-lg bg-surface" />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 text-sm font-semibold">{item.name}</span>
+                        <span className="mt-0.5 block text-xs text-ink-muted">
+                          {item.color} · Size {item.size}
+                        </span>
+                        <span className="mt-1 block text-sm font-medium">
+                          {formatPrice(item.price)}
+                          {max === 0 && <span className="ml-2 text-xs font-normal text-ink-muted">Already being returned</span>}
+                        </span>
+                      </span>
+                      {selected && max > 1 && (
+                        <span
+                          className="flex items-center rounded-full border border-line"
+                          onClick={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => event.stopPropagation()}
+                          role="group"
+                          aria-label={`How many of ${item.name}`}
+                        >
+                          <button type="button" className="grid h-8 w-8 place-items-center text-lg leading-none disabled:opacity-30" disabled={value <= 1} onClick={() => changeQuantity(index, -1, max)} aria-label="One fewer">−</button>
+                          <span className="w-6 text-center text-sm font-semibold tabular-nums">{value}</span>
+                          <button type="button" className="grid h-8 w-8 place-items-center text-lg leading-none disabled:opacity-30" disabled={value >= max} onClick={() => changeQuantity(index, 1, max)} aria-label="One more">+</button>
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </FormStep>
 
-        <Select label="Reason" required value={reason} onChange={(event) => setReason(event.target.value)}>
-          <option value="">Choose a reason…</option>
-          {Object.entries(reasons).map(([code, label]) => (
-            <option key={code} value={code}>{label}</option>
-          ))}
-        </Select>
+          {/* 2 · Reason */}
+          <FormStep number={2} title="Why are you returning it?">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Reason">
+              {Object.entries(reasons).map(([code, label]) => {
+                const active = reason === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setReason(code)}
+                    className={cn(
+                      'rounded-full border px-4 py-2 text-sm transition-colors',
+                      active ? 'border-ink bg-ink text-canvas' : 'border-line hover:border-ink-subtle',
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </FormStep>
 
-        <Textarea
-          label="Anything we should know? (optional)"
-          rows={3}
-          maxLength={1000}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="E.g. the seam on the left sleeve is torn."
-        />
-
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-            Photos (optional, up to {maxPhotos})
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {photos.map((photo, index) => (
-              <span key={photo.publicId} className="relative h-20 w-20 overflow-hidden rounded-xl border border-line">
-                <img src={photo.previewUrl} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
+          {/* 3 · Details */}
+          <FormStep number={3} title="Tell us more" hint="Optional, but it helps us decide faster.">
+            <Textarea
+              aria-label="Details"
+              rows={3}
+              maxLength={1000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="E.g. the seam on the left sleeve is torn."
+            />
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              {photos.map((photo, index) => (
+                <span key={photo.publicId} className="relative h-20 w-20 overflow-hidden rounded-xl border border-line">
+                  <img src={photo.previewUrl} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))}
+                    className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white"
+                    aria-label={`Remove photo ${index + 1}`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+              {photos.length < maxPhotos && (
                 <button
                   type="button"
-                  onClick={() => setPhotos((current) => current.filter((_, i) => i !== index))}
-                  className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/60 text-white"
-                  aria-label={`Remove photo ${index + 1}`}
+                  onClick={() => fileInput.current?.click()}
+                  disabled={uploading}
+                  className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line text-ink-muted transition-colors hover:border-ink-subtle hover:text-ink"
+                  aria-label="Add a photo"
                 >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+                  <span className="text-[0.625rem] font-medium uppercase tracking-wider">{uploading ? 'Uploading' : 'Add photo'}</span>
                 </button>
-              </span>
-            ))}
-            {photos.length < maxPhotos && (
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                disabled={uploading}
-                className="grid h-20 w-20 place-items-center rounded-xl border border-dashed border-line text-ink-muted transition-colors hover:border-ink-muted"
-                aria-label="Add a photo"
-              >
-                {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
-              </button>
-            )}
-          </div>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            hidden
-            onChange={(event) => void addPhotos(event.target.files)}
-          />
-          <p className="mt-1.5 text-xs text-ink-subtle">Photos help us approve damaged or wrong items faster.</p>
+              )}
+            </div>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              hidden
+              onChange={(event) => void addPhotos(event.target.files)}
+            />
+            <p className="mt-2 text-xs text-ink-subtle">Up to {maxPhotos} photos. They help with damaged or wrong items.</p>
+          </FormStep>
+
+          {error && (
+            <p role="alert" className="rounded-xl bg-danger/5 px-4 py-3 text-sm text-danger">{error}</p>
+          )}
         </div>
 
-        {chosen.length > 0 && (
-          <p className="rounded-xl bg-surface px-3 py-2.5 text-sm">
-            Items value: <span className="font-semibold">{formatPrice(refundEstimate)}</span>
-            <span className="block text-xs text-ink-muted">
-              Once we receive and check your items, we refund you and you will see it here.
-            </span>
-          </p>
-        )}
-
-        {error && (
-          <p role="alert" className="rounded-xl bg-danger/5 px-3 py-2.5 text-sm text-danger">{error}</p>
-        )}
-
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" isLoading={submit.isPending} disabled={uploading}>
-            Send return request
+        {/* Pinned footer: what is being returned, and the action. */}
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-x-3 gap-y-3 border-t border-line bg-canvas px-5 py-4 sm:px-7">
+          <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+            {units > 0 ? (
+              <>
+                <p className="text-sm font-semibold">
+                  {units} {units === 1 ? 'item' : 'items'} · {formatPrice(refundEstimate)}
+                </p>
+                <p className="text-xs text-ink-muted">Refunded once we receive and check them.</p>
+              </>
+            ) : (
+              <p className="text-sm text-ink-muted">No items selected yet</p>
+            )}
+          </div>
+          <Button type="button" variant="ghost" className="flex-1 sm:flex-none" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" className="flex-[2] sm:flex-none" isLoading={submit.isPending} disabled={uploading}>
+            Send request
           </Button>
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** A numbered section of the return form. */
+function FormStep({ number, title, hint, children }: { number: number; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline gap-3">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-[0.6875rem] font-bold text-canvas">{number}</span>
+        <div>
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {hint && <p className="text-xs text-ink-muted">{hint}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
   );
 }
 
