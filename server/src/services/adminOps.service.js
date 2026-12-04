@@ -12,6 +12,8 @@ import { releaseOrderStock } from './stock.js';
 import { PaymentAttempt } from '../models/PaymentAttempt.js';
 import { PaymentEvent } from '../models/PaymentEvent.js';
 import { EmailEvent } from '../models/EmailEvent.js';
+import { Return } from '../models/Return.js';
+import { destroyImage } from './cloudinary.service.js';
 import { Address } from '../models/Address.js';
 import { Cart } from '../models/Cart.js';
 import { Wishlist } from '../models/Wishlist.js';
@@ -239,10 +241,14 @@ export async function deleteOrder(id) {
   await closeOpenAttempts(order._id, 'admin');
   if (restocked) await releaseOrderStock(order);
 
+  // Its returns go with it, along with the customers' return photos.
+  const returnPhotos = await Return.find({ order: order._id }).distinct('photos.publicId');
   await Promise.all([
     PaymentAttempt.deleteMany({ order: order._id }),
     PaymentEvent.deleteMany({ order: order._id }),
     EmailEvent.deleteMany({ order: order._id }),
+    Return.deleteMany({ order: order._id }),
+    ...returnPhotos.map((publicId) => destroyImage(publicId)),
   ]);
   await order.deleteOne();
 
@@ -280,7 +286,7 @@ export async function listCustomers(query = {}) {
   const ids = customers.map((customer) => customer._id);
   const stats = await Order.aggregate([
     { $match: { user: { $in: ids }, orderStatus: { $ne: ORDER_STATUS.CANCELLED } } },
-    { $group: { _id: '$user', orders: { $sum: 1 }, spent: { $sum: '$total' } } },
+    { $group: { _id: '$user', orders: { $sum: 1 }, spent: { $sum: { $subtract: ['$total', { $ifNull: ['$refundedAmount', 0] }] } } } },
   ]);
   const byUser = new Map(stats.map((row) => [row._id.toString(), row]));
 
@@ -309,7 +315,7 @@ export async function getCustomer(id) {
     // Over every order, not just the 20 shown — same rule as the list view.
     Order.aggregate([
       { $match: { user: customer._id, orderStatus: { $ne: ORDER_STATUS.CANCELLED } } },
-      { $group: { _id: null, orders: { $sum: 1 }, spent: { $sum: '$total' } } },
+      { $group: { _id: null, orders: { $sum: 1 }, spent: { $sum: { $subtract: ['$total', { $ifNull: ['$refundedAmount', 0] }] } } } },
     ]),
   ]);
 

@@ -37,12 +37,20 @@ const FOLDER_ALIASES = Object.freeze({
  * so an upload cannot be redirected somewhere unexpected.
  */
 export function createUploadSignature({ folder = 'products' }) {
-  if (!isCloudinaryConfigured()) {
-    throw ApiError.internal('Image uploads are not configured on this environment');
-  }
-
   if (!MEDIA_FOLDERS.includes(folder)) {
     throw ApiError.badRequest(`Unknown media folder "${folder}"`);
+  }
+  return signFolderUpload(folder);
+}
+
+/**
+ * The signing itself, for a folder the caller has already decided on. Also
+ * used for customers' return photos, which go to their own `returns` folder
+ * that the admin media library never lists.
+ */
+export function signFolderUpload(folder) {
+  if (!isCloudinaryConfigured()) {
+    throw ApiError.internal('Image uploads are not configured on this environment');
   }
 
   const timestamp = Math.round(Date.now() / 1000);

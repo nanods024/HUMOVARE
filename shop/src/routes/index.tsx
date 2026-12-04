@@ -31,9 +31,6 @@ const OrderSuccessPage = lazy(() => import('@/pages/Checkout/OrderSuccessPage'))
 const PaymentStatusPage = lazy(() => import('@/pages/Checkout/PaymentStatusPage'));
 
 const LoginPage = lazy(() => import('@/pages/Auth/LoginPage'));
-const RegisterPage = lazy(() => import('@/pages/Auth/RegisterPage'));
-const ForgotPasswordPage = lazy(() => import('@/pages/Auth/ForgotPasswordPage'));
-const ResetPasswordPage = lazy(() => import('@/pages/Auth/ResetPasswordPage'));
 
 const ProfilePage = lazy(() => import('@/pages/Account/ProfilePage'));
 const OrdersPage = lazy(() => import('@/pages/Account/OrdersPage'));
@@ -76,9 +73,10 @@ export const router = createBrowserRouter([
       { path: '/wishlist', element: <WishlistPage /> },
 
       { path: '/login', element: <LoginPage /> },
-      { path: '/register', element: <RegisterPage /> },
-      { path: '/forgot-password', element: <ForgotPasswordPage /> },
-      { path: '/reset-password', element: <ResetPasswordPage /> },
+      // Old links from emails and bookmarks: sign-in is Google-only now.
+      { path: '/register', element: <Navigate to="/login" replace /> },
+      { path: '/forgot-password', element: <Navigate to="/login" replace /> },
+      { path: '/reset-password', element: <Navigate to="/login" replace /> },
 
       {
         path: '/account',

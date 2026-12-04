@@ -10,6 +10,7 @@ import {
   orderDeliveredEmail,
   orderCancelledEmail,
 } from './orderStatus.js';
+import { storeNewOrderEmail, storeOrderCancelledEmail, storeReturnRequestedEmail } from './storeAlerts.js';
 import { adminPasswordResetEmail, adminPasswordChangedEmail, adminSecurityAlertEmail, adminPanelLockedEmail } from './adminSecurity.js';
 
 /**
@@ -35,6 +36,9 @@ export const TEMPLATES = Object.freeze({
   [EMAIL_TYPES.ADMIN_PASSWORD_CHANGED]: adminPasswordChangedEmail,
   [EMAIL_TYPES.ADMIN_SECURITY_ALERT]: adminSecurityAlertEmail,
   [EMAIL_TYPES.ADMIN_PANEL_LOCKED]: adminPanelLockedEmail,
+  [EMAIL_TYPES.STORE_NEW_ORDER]: storeNewOrderEmail,
+  [EMAIL_TYPES.STORE_ORDER_CANCELLED]: storeOrderCancelledEmail,
+  [EMAIL_TYPES.STORE_RETURN_REQUESTED]: storeReturnRequestedEmail,
 });
 
 export function renderTemplate(type, viewModel) {

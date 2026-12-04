@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import * as orderController from '../controllers/order.controller.js';
+import * as returnController from '../controllers/return.controller.js';
+import { createReturnSchema } from '../validators/return.validator.js';
 import { validate } from '../middleware/validation.middleware.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { writeLimiter, paymentLimiter } from '../middleware/rateLimit.middleware.js';
@@ -40,6 +42,10 @@ router.post(
   }),
   orderController.cancelOrder,
 );
+
+// Returns for a delivered order: what can be sent back, and a new request.
+router.get('/:id/returns', validate({ params: idParam }), returnController.getOrderReturns);
+router.post('/:id/returns', writeLimiter, validate(createReturnSchema), returnController.createReturn);
 
 // Catalogue and order management is only reachable through /api/admin, which
 // has its own accounts, lockout, permissions and audit log. The old

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Lock, ShieldCheck, ScrollText, Boxes, Clock, Info } from 'lucide-react';
 
 import { getErrorMessage, getErrorCode, getErrorDetails } from '@/api/client';
@@ -194,11 +194,6 @@ export function LoginPage() {
                 onChange={(event) => setPassword(event.target.value)}
                 error={fieldErrors.password}
               />
-              <div className="mt-1.5 text-right">
-                <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
-                  Forgot password?
-                </Link>
-              </div>
             </div>
 
             <Button type="submit" size="lg" fullWidth isLoading={isSubmitting} disabled={isLocked} className="mt-1">

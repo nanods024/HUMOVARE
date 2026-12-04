@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, Heart, LogOut, Package, User, Mail, LogIn, UserPlus, Sparkles } from 'lucide-react';
+import { ChevronRight, Heart, LogOut, Package, User, Mail, LogIn, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { NAV_LINKS } from '@/constants';
 import { useUIStore } from '@/store/uiStore';
@@ -92,24 +92,14 @@ export function MobileMenu() {
           <section className="acct-card animate-fade-up p-4">
             <p className="text-sm font-bold">Welcome to HUMOVARE</p>
             <p className="mt-1 text-xs text-ink-muted">Sign in to track orders and save your favourites.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <Link
-                to="/login"
-                onClick={close}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-primary text-[0.6875rem] font-semibold uppercase tracking-wider text-white shadow-[0_10px_22px_-12px_rgb(var(--color-primary)/0.8)] transition-transform active:scale-95"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                Sign in
-              </Link>
-              <Link
-                to="/register"
-                onClick={close}
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-canvas text-[0.6875rem] font-semibold uppercase tracking-wider transition-transform active:scale-95"
-              >
-                <UserPlus className="h-4 w-4" aria-hidden="true" />
-                Register
-              </Link>
-            </div>
+            <Link
+              to="/login"
+              onClick={close}
+              className="mt-4 flex h-11 items-center justify-center gap-2 rounded-xl bg-primary text-[0.6875rem] font-semibold uppercase tracking-wider text-white shadow-[0_10px_22px_-12px_rgb(var(--color-primary)/0.8)] transition-transform active:scale-95"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+              Sign in with Google
+            </Link>
           </section>
         )}
 

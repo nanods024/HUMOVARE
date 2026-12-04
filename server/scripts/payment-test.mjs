@@ -193,10 +193,13 @@ async function placeOnline(token, quantity = 1, extraBody = {}) {
 const latestAttempt = (orderId) => PaymentAttempt.findOne({ order: orderId }).sort({ attemptNumber: -1 }).lean();
 
 // ── Accounts ─────────────────────────────────────────────────────────────────
-const registered = await api('POST', '/api/auth/register', { name: 'Aarav Mehta', email: 'aarav.pay@gmail.com', password: 'Humovare@Pay1' });
-const token = registered.json.data.accessToken;
-const other = await api('POST', '/api/auth/register', { name: 'Someone Else', email: 'someone.else@gmail.com', password: 'Humovare@Pay2' });
-const otherToken = other.json.data.accessToken;
+// Customers sign in with Google only; the verifier is faked (lib/customer.mjs).
+const { installFakeGoogle, signInCustomer } = await import('./lib/customer.mjs');
+await installFakeGoogle();
+const registered = await signInCustomer(BASE, { name: 'Aarav Mehta', email: 'aarav.pay@gmail.com' });
+const token = registered.accessToken;
+const other = await signInCustomer(BASE, { name: 'Someone Else', email: 'someone.else@gmail.com' });
+const otherToken = other.accessToken;
 // The seeded owner's password counts as set by someone else; this suite is not about that.
 await (await import('../src/models/AdminUser.js')).AdminUser.updateOne(
   { email: 'owner@humovare.test' },
@@ -237,6 +240,7 @@ check('the order waits for payment', firstOrder?.orderStatus === 'PENDING' && fi
 check('checkout returns a PhonePe checkout link', first.json.data?.payment?.status === 'redirect' && /^https:\/\/mercury-uat\.phonepe\.com\//.test(first.json.data?.payment?.redirectUrl ?? ''));
 check('stock is held for the payment window', (await variantStock()) === stockBefore - 2);
 check('nothing is confirmed before payment', sent('ORDER_CONFIRMATION', firstOrder.orderNumber).length === 0);
+check('the store inbox is not alerted before payment', sent('STORE_NEW_ORDER', firstOrder.orderNumber).length === 0);
 
 const firstAttempt = await latestAttempt(firstOrder._id);
 const firstPay = fake.payRequests.find((r) => r.merchantOrderId === firstAttempt.merchantOrderId);
@@ -263,6 +267,9 @@ check('receipt subject', receipt[0]?.subject === `Payment successful - HUMOVARE 
 check('receipt comes from noreply@humovare.in', receipt[0]?.from === 'HUMOVARE <noreply@humovare.in>');
 check('replies go to support@humovare.in', receipt[0]?.replyTo === 'support@humovare.in');
 check('one order confirmation is sent', sent('ORDER_CONFIRMATION', firstOrder.orderNumber).length === 1);
+await sleep(300);
+const storeAlert = sent('STORE_NEW_ORDER', firstOrder.orderNumber);
+check('the store inbox gets one new-order alert once paid', storeAlert.length === 1 && storeAlert[0]?.to?.toString().includes('humovare.in@gmail.com'));
 check('a PAYMENT_SUCCESS event is recorded', (await events(firstOrder._id, 'PAYMENT_SUCCESS')) === 1);
 check('the payment page shows PAID', (await api('GET', `/api/orders/${firstOrder._id}/payment-status`, undefined, token)).json.data?.payment?.state === 'PAID');
 
@@ -279,6 +286,7 @@ check('…no second success event', (await events(firstOrder._id, 'PAYMENT_SUCCE
 console.log('\n── 8. Refreshing the success page ──');
 for (let i = 0; i < 3; i += 1) await api('GET', `/api/orders/${firstOrder._id}/payment-status`, undefined, token);
 check('refreshing changes nothing', sent('PAYMENT_SUCCESS', firstOrder.orderNumber).length === 1 && (await events(firstOrder._id, 'PAYMENT_SUCCESS')) === 1);
+check('duplicate webhooks and refreshes send no second store alert', sent('STORE_NEW_ORDER', firstOrder.orderNumber).length === 1);
 
 // ── 25. Simultaneous callbacks ───────────────────────────────────────────────
 console.log('\n── 25. Callbacks arriving together ──');
@@ -314,6 +322,7 @@ await sleep(4100);
 await api('GET', `/api/orders/${failingOrder._id}/payment-status`, undefined, token);
 check('refreshing the failure page sends nothing more', sent('PAYMENT_FAILED', failingOrder.orderNumber).length === 1);
 check('no confirmation for a failed payment', sent('ORDER_CONFIRMATION', failingOrder.orderNumber).length === 0);
+check('no store alert for a failed payment', sent('STORE_NEW_ORDER', failingOrder.orderNumber).length === 0);
 
 // ── 16. Retry a failed payment ───────────────────────────────────────────────
 console.log('\n── 16. Retry ──');

@@ -107,7 +107,6 @@ export const env = {
     /** Sensitive actions need a password entered within this window. */
     reauthMinutes: Math.max(1, num(process.env.ADMIN_REAUTH_MINUTES, 10)),
     /** Admin password-reset links expire after this long. */
-    resetTokenMinutes: Math.max(5, num(process.env.ADMIN_RESET_TOKEN_MINUTES, 30)),
     /** Optional extra inbox for lockout alerts (super admins always get them). */
     alertEmail: (process.env.SECURITY_ALERT_EMAIL || '').trim().toLowerCase(),
   },
@@ -149,6 +148,14 @@ export const env = {
     replyTo: process.env.RESEND_REPLY_TO || 'support@humovare.in',
     supportEmail: process.env.SUPPORT_EMAIL || process.env.RESEND_REPLY_TO || 'support@humovare.in',
     logoUrl: process.env.EMAIL_LOGO_URL || '',
+    /**
+     * The store's own inbox: alerted on a new order, a customer cancelling and
+     * a return request. Set STORE_ALERT_EMAIL=off to stop the alerts.
+     */
+    storeAlertEmail: (() => {
+      const value = (process.env.STORE_ALERT_EMAIL ?? 'humovare.in@gmail.com').trim().toLowerCase();
+      return value === 'off' ? '' : value;
+    })(),
     get transport() {
       const explicit = (process.env.EMAIL_TRANSPORT || '').toLowerCase();
       if (explicit) return explicit;

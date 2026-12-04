@@ -6,6 +6,7 @@ import { Address } from '../models/Address.js';
 import { Cart } from '../models/Cart.js';
 import { ApiError } from '../utils/ApiError.js';
 import { notifyOrderConfirmed, notifyOrderStatus, awaitEmail } from './email/notifications.js';
+import { notifyStoreNewOrder, notifyStoreOrderCancelled } from './email/storeAlerts.js';
 import { logger } from '../utils/logger.js';
 import { summariseTotals } from '../utils/price.js';
 import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
@@ -266,6 +267,8 @@ async function placeOrder(userId, payload, isOnline) {
     const email = order.orderStatus === ORDER_STATUS.CONFIRMED
       ? await awaitEmail(notifyOrderConfirmed(order))
       : { status: 'none' };
+    // The store hears about every COD order; this never holds up checkout.
+    void notifyStoreNewOrder(order);
 
     return { order: order.toObject(), payment: { status: 'cod' }, notifications: summarise(email) };
   } catch (error) {
@@ -334,6 +337,7 @@ export async function cancelOrder(userId, orderId, reason = '') {
   await order.save();
 
   const email = await awaitEmail(notifyOrderStatus(order, ORDER_STATUS.CANCELLED));
+  void notifyStoreOrderCancelled(order);
   return { order: order.toObject(), notifications: summarise(email) };
 }
 

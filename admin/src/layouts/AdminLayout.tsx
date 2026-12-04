@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Tags, Layers, Boxes, Image as ImageIcon,
-  Home, Store, ShoppingCart, Users, Shield, KeyRound, ScrollText,
+  Home, Store, ShoppingCart, RotateCcw, Users, Shield, KeyRound, ScrollText,
   Settings, PanelLeftClose, LogOut, ExternalLink, Menu, AlertTriangle,
   Inbox, Instagram, X,
 } from 'lucide-react';
@@ -58,6 +58,7 @@ const NAV: NavGroup[] = [
     label: 'Operations',
     items: [
       { label: 'Orders', to: '/orders', icon: ShoppingCart, permissions: [P.ORDERS_READ] },
+      { label: 'Returns', to: '/returns', icon: RotateCcw, permissions: [P.ORDERS_READ] },
       { label: 'Customers', to: '/customers', icon: Users, permissions: [P.CUSTOMERS_READ] },
       { label: 'Feedback', to: '/feedback', icon: Inbox, permissions: [P.FEEDBACK_READ] },
     ],

@@ -7,8 +7,6 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { PERMISSIONS as P } from '@/permissions';
 import LoginPage from '@/pages/Auth/LoginPage';
 
-const ForgotPasswordPage = lazy(() => import('@/pages/Auth/ForgotPasswordPage'));
-const ResetPasswordPage = lazy(() => import('@/pages/Auth/ResetPasswordPage'));
 
 /**
  * Route map.
@@ -35,6 +33,10 @@ const OrdersPage = lazy(() => import('@/pages/Operations/OrdersPage'));
 const OrderDetailPage = lazy(() => import('@/pages/Operations/OrderDetailPage'));
 const CustomersPage = lazy(() => import('@/pages/Operations/CustomersPage'));
 const FeedbackPage = lazy(() => import('@/pages/Operations/FeedbackPage'));
+const ReturnsPage = lazy(() => import('@/pages/Operations/ReturnsPage'));
+const ReturnDetailPage = lazy(() =>
+  import('@/pages/Operations/ReturnsPage').then((m) => ({ default: m.ReturnDetailPage })),
+);
 const CustomerDetailPage = lazy(() =>
   import('@/pages/Operations/CustomersPage').then((m) => ({ default: m.CustomerDetailPage })),
 );
@@ -55,8 +57,9 @@ const guarded = (element: React.ReactNode, permissions?: string[]) => (
 export const router = createBrowserRouter(
   [
     { path: '/login', element: <LoginPage /> },
-    { path: '/forgot-password', element: <Suspense fallback={<RouteLoader />}><ForgotPasswordPage /></Suspense> },
-    { path: '/reset-password', element: <Suspense fallback={<RouteLoader />}><ResetPasswordPage /></Suspense> },
+    // Admin passwords are reset by a super admin from Admin users, not by email.
+    { path: '/forgot-password', element: <Navigate to="/login" replace /> },
+    { path: '/reset-password', element: <Navigate to="/login" replace /> },
 
     {
       element: (
@@ -84,6 +87,8 @@ export const router = createBrowserRouter(
 
         { path: 'orders', element: guarded(<OrdersPage />, [P.ORDERS_READ]) },
         { path: 'orders/:id', element: guarded(<OrderDetailPage />, [P.ORDERS_READ]) },
+        { path: 'returns', element: guarded(<ReturnsPage />, [P.ORDERS_READ]) },
+        { path: 'returns/:id', element: guarded(<ReturnDetailPage />, [P.ORDERS_READ]) },
         { path: 'customers', element: guarded(<CustomersPage />, [P.CUSTOMERS_READ]) },
         { path: 'customers/:id', element: guarded(<CustomerDetailPage />, [P.CUSTOMERS_READ]) },
         { path: 'feedback', element: guarded(<FeedbackPage />, [P.FEEDBACK_READ]) },

@@ -111,6 +111,8 @@ interface GoogleSignInButtonProps {
   before?: React.ReactNode;
   /** Extra classes for the button frame (e.g. rounded corners). */
   className?: string;
+  /** Shown instead when Google is not configured or its script will not load. */
+  fallback?: React.ReactNode;
 }
 
 export function GoogleSignInButton({
@@ -119,6 +121,7 @@ export function GoogleSignInButton({
   text = 'continue_with',
   before,
   className,
+  fallback = null,
 }: GoogleSignInButtonProps) {
   const frame = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLDivElement>(null);
@@ -130,7 +133,7 @@ export function GoogleSignInButton({
   const handler = useRef(onCredential);
   handler.current = onCredential;
 
-  const { data } = useQuery({
+  const { data, isError: providersFailed, isSuccess: providersLoaded } = useQuery({
     queryKey: queryKeys.auth.providers,
     queryFn: authApi.providers,
     // Short enough that turning Google on shows up without a hard refresh.
@@ -208,7 +211,9 @@ export function GoogleSignInButton({
     return () => observer.disconnect();
   }, [ready]);
 
-  if (!clientId || failed) return null;
+  // Google is the only way in, so say so rather than render nothing.
+  if (failed || providersFailed || (providersLoaded && !clientId)) return <>{fallback}</>;
+  if (!clientId) return null;
 
   return (
     <div>

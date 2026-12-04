@@ -5,13 +5,13 @@
  *
  * Boots the real API against an in-memory MongoDB with the `memory` email
  * transport, so every email is captured in process and nothing touches the
- * network. It walks every trigger — registration, password reset, checkout,
+ * network. It walks every trigger — Google sign-up (welcome), checkout,
  * payment, each admin status change, cancellation — and then the
  * failure paths: provider outages, permanent rejections, retries, duplicate
  * requests and replayed webhooks.
  *
  * All console output is captured for the run so the suite can assert that no
- * reset token, password or API key was ever logged.
+ * Google credential or API key was ever logged.
  */
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import crypto from 'node:crypto';
@@ -187,23 +187,31 @@ async function payOnline(orderId) {
 const FROM = 'HUMOVARE <noreply@humovare.in>';
 const REPLY_TO = 'support@humovare.in';
 
-// ── 1. Registration → welcome ────────────────────────────────────────────────
+// ── 1. Sign-up (Google) → welcome ────────────────────────────────────────────
+// Customers sign in with Google only; the verifier is faked (lib/customer.mjs)
+// and everything after verification — including the welcome email for a new
+// account — is the real code.
 console.log('── Registration ──');
 
-const customerEmail = 'aarav.test@gmail.com';
-const initialPassword = 'Humovare@Initial1';
+const { installFakeGoogle, fakeGoogleCredential, postGoogleCredential, removedRouteStatuses } = await import('./lib/customer.mjs');
+await installFakeGoogle();
 
-const registered = await api('POST', '/api/auth/register', {
-  name: 'Aarav Mehta',
-  email: customerEmail,
-  password: initialPassword,
-});
-check('registration succeeds', registered.status === 201);
-let token = registered.json.data.accessToken;
-const userId = registered.json.data.user.id ?? registered.json.data.user._id;
+const customerEmail = 'aarav.test@gmail.com';
+const customerIdentity = { sub: 'g-aarav-test', name: 'Aarav Mehta', email: customerEmail };
+// Kept so the logging check can prove no credential was ever written to a log.
+const usedCredentials = [];
+async function googleSignIn(identity, signature) {
+  const credential = fakeGoogleCredential(identity, signature);
+  usedCredentials.push(credential);
+  return postGoogleCredential(BASE, credential);
+}
+
+const registered = await googleSignIn(customerIdentity);
+check('first Google sign-in creates the account', registered.status === 201 && registered.created === true);
+let token = registered.accessToken;
 
 const welcome = await waitForEmail('WELCOME', (message) => message.to === customerEmail);
-check('a welcome email is sent after registration', Boolean(welcome));
+check('a welcome email is sent when a new account is created', Boolean(welcome));
 check('welcome subject', welcome?.subject === 'Welcome to HUMOVARE');
 check('sent from HUMOVARE <noreply@humovare.in>', welcome?.from === FROM);
 check('reply-to is support@humovare.in', welcome?.replyTo === REPLY_TO);
@@ -211,81 +219,22 @@ check('welcome greets by first name', welcome?.html.includes('Hi Aarav,'));
 check('welcome has a Shop now link to the live site', welcome?.html.includes('https://humovare.in/shop'));
 check('welcome has a plain-text part', welcome?.text?.includes('Welcome to HUMOVARE'));
 
-const duplicateRegistration = await api('POST', '/api/auth/register', {
-  name: 'Aarav Mehta', email: customerEmail, password: initialPassword,
-});
-check('a failed registration is refused', duplicateRegistration.status === 409);
+const signedInAgain = await googleSignIn(customerIdentity);
+check('signing in again returns the same account', signedInAgain.status === 200 && signedInAgain.created === false);
+token = signedInAgain.accessToken ?? token;
+const refusedSignUp = await googleSignIn({ sub: 'g-outlook', name: 'Outlook User', email: 'outlook.user@outlook.com' });
+check('a non-Gmail sign-up is refused', refusedSignUp.status === 400);
 await sleep(300);
-check('a failed registration sends nothing', sent('WELCOME', (m) => m.to === customerEmail).length === 1);
+check('signing in to an existing account sends no second welcome', sent('WELCOME', (m) => m.to === customerEmail).length === 1);
+check('a refused sign-up sends nothing', sent('WELCOME', (m) => m.to === 'outlook.user@outlook.com').length === 0);
 
-// ── 2–3, 17–20. Password reset ───────────────────────────────────────────────
-console.log('\n── Password reset ──');
-
-const unknownReset = await api('POST', '/api/auth/forgot-password', { email: 'nobody@example.com' });
-const knownReset = await api('POST', '/api/auth/forgot-password', { email: customerEmail });
-check('forgot-password answers 200 for an unknown address', unknownReset.status === 200);
+const removedRoutes = await removedRouteStatuses(BASE);
 check(
-  'the response is identical whether or not the account exists',
-  JSON.stringify(unknownReset.json) === JSON.stringify(knownReset.json),
+  'removed customer password routes answer 404 (no customer reset email can be triggered)',
+  Object.values(removedRoutes).every((status) => status === 404),
+  JSON.stringify(removedRoutes),
 );
-check('the response carries no token or link', !/token|reset-password|devReset/i.test(knownReset.text));
-
-const resetEmail = await waitForEmail('PASSWORD_RESET', (message) => message.to === customerEmail);
-check('a reset email is sent to a registered address', Boolean(resetEmail));
-check('no reset email goes to an unknown address', sent('PASSWORD_RESET', (m) => m.to === 'nobody@example.com').length === 0);
-check('reset subject', resetEmail?.subject === 'Reset your HUMOVARE password');
-check('reset email is from the HUMOVARE sender', resetEmail?.from === FROM && resetEmail?.replyTo === REPLY_TO);
-check('reset email greets by first name', resetEmail?.html.includes('Hi Aarav,'));
-check('reset email states the expiry', resetEmail?.html.includes('30 minutes'));
-check('reset email says it can be ignored', /did not ask to reset/i.test(resetEmail?.html ?? ''));
-check('reset email never contains a password', !(resetEmail?.html ?? '').includes(initialPassword));
-
-const linkMatch = /https:\/\/humovare\.in\/reset-password\?token=([a-f0-9]{64})/.exec(resetEmail?.html ?? '');
-check('reset link is https://humovare.in/reset-password?token=…', Boolean(linkMatch));
-const rawToken = linkMatch?.[1] ?? '';
-
-const stored = await User.findOne({ email: customerEmail }).select('+resetPasswordTokenHash').lean();
-check('only a hash of the token is stored', stored.resetPasswordTokenHash && stored.resetPasswordTokenHash !== rawToken);
-check(
-  'the stored value is the SHA-256 of the token',
-  stored.resetPasswordTokenHash === crypto.createHash('sha256').update(rawToken).digest('hex'),
-);
-
-const tooSoon = await api('POST', '/api/auth/forgot-password', { email: customerEmail });
-await sleep(300);
-check('a second request inside the cooldown still answers 200', tooSoon.status === 200);
-check('…but sends no second email', sent('PASSWORD_RESET', (m) => m.to === customerEmail).length === 1);
-
-const newPassword = 'Humovare@Reset22';
-const didReset = await api('POST', '/api/auth/reset-password', { token: rawToken, password: newPassword });
-check('the reset link works', didReset.status === 200);
-
-const loginAfter = await api('POST', '/api/auth/login', { email: customerEmail, password: newPassword });
-check('the new password signs in', loginAfter.status === 200);
-token = loginAfter.json.data.accessToken;
-
-const oldPassword = await api('POST', '/api/auth/login', { email: customerEmail, password: initialPassword });
-check('the old password no longer works', oldPassword.status === 401);
-
-const reused = await api('POST', '/api/auth/reset-password', { token: rawToken, password: 'Humovare@Again33' });
-check('a used token is refused (single use)', reused.status === 400);
-
-const invalid = await api('POST', '/api/auth/reset-password', { token: 'f'.repeat(64), password: 'Humovare@Again33' });
-check('an invalid token is refused', invalid.status === 400);
-
-// Move the last reset out of the cooldown window, then issue a fresh one.
-await EmailEvent.collection.updateMany(
-  { user: new (await import('mongoose')).default.Types.ObjectId(userId), type: 'PASSWORD_RESET' },
-  { $set: { createdAt: new Date(Date.now() - 5 * 60 * 1000) } },
-);
-await api('POST', '/api/auth/forgot-password', { email: customerEmail });
-const secondResetEmail = await waitForEmail('PASSWORD_RESET', (m) => m.to === customerEmail && !m.html.includes(rawToken));
-const secondToken = /token=([a-f0-9]{64})/.exec(secondResetEmail?.html ?? '')?.[1] ?? '';
-check('a fresh reset issues a different token', Boolean(secondToken) && secondToken !== rawToken);
-
-await User.updateOne({ email: customerEmail }, { $set: { resetPasswordExpiresAt: new Date(Date.now() - 1000) } });
-const expired = await api('POST', '/api/auth/reset-password', { token: secondToken, password: 'Humovare@Late44' });
-check('an expired token is refused', expired.status === 400);
+check('no customer password-reset email was sent', sent('PASSWORD_RESET', (m) => m.to === customerEmail).length === 0);
 
 // ── 4. Order confirmation (COD) ──────────────────────────────────────────────
 console.log('\n── Order confirmation ──');
@@ -563,7 +512,9 @@ check('…nor scheduled for later', permanentEvent?.nextAttemptAt === null);
 
 // History and manual retry from the admin.
 const history = await adminApi('GET', `/orders/${outageOrder._id}/emails`);
-check('the admin can see an order’s email history', history.status === 200 && history.json.data.emails.length === 2);
+const historyTypes = (history.json?.data?.emails ?? []).map((e) => e.type);
+check('the admin can see an order’s email history', history.status === 200 && historyTypes.filter((t) => !t.startsWith('STORE_')).length === 2, historyTypes.join(','));
+check('…including the alert sent to the store inbox', historyTypes.filter((t) => t === 'STORE_NEW_ORDER').length === 1);
 check('history carries status, time and message id', history.json.data.emails.every((e) => 'status' in e && 'createdAt' in e && 'providerMessageId' in e));
 check('history carries the failure reason', history.json.data.emails.some((e) => e.errorCategory === 'invalid_request'));
 check('history never carries a body', !JSON.stringify(history.json).includes('<table'));
@@ -608,24 +559,22 @@ const racers = await Promise.all(
 );
 check('five simultaneous sends of one event deliver exactly once', racers.filter((r) => r.status === 'sent').length === 1);
 
-// ── 20. Rate-limited reset requests ──────────────────────────────────────────
+// ── 20. Rate-limited sign-in attempts ────────────────────────────────────────
 console.log('\n── Rate limiting ──');
 
 process.env.DISABLE_RATE_LIMIT = 'false';
 const burst = [];
-for (let i = 0; i < 7; i += 1) {
-  burst.push((await api('POST', '/api/auth/forgot-password', { email: `burst${i}@example.com` })).status);
+for (let i = 0; i < 12; i += 1) {
+  burst.push((await googleSignIn({ sub: `g-burst-${i}`, email: `burst${i}@gmail.com` }, 'tampered')).status);
 }
-check('repeated reset requests from one address are rate-limited', burst.includes(429));
+check('repeated failed sign-ins from one address are rate-limited', burst.includes(429), JSON.stringify(burst));
+check('…and a refused credential creates no account', (await User.countDocuments({ email: /^burst\d+@gmail\.com$/ })) === 0);
 
 // ── Logging hygiene ──────────────────────────────────────────────────────────
 console.log('\n── Logging ──');
 
 const everything = logged.join('\n');
-const tokens = [rawToken, secondToken].filter(Boolean);
-check('both reset tokens were captured for this check', tokens.length === 2);
-check('no reset token was ever logged', tokens.every((value) => !everything.includes(value)));
-check('no password was ever logged', ![initialPassword, newPassword].some((p) => everything.includes(p)));
+check('no Google credential was ever logged', usedCredentials.length > 0 && usedCredentials.every((value) => !everything.includes(value)));
 check('the API key was never logged', !everything.includes(process.env.RESEND_API_KEY));
 check('recipients are masked in the logs', everything.includes('a***@gmail.com') && !everything.includes(`"${customerEmail}"`));
 check('sent emails are logged with their message id', /Email sent[\s\S]*messageId/.test(everything));

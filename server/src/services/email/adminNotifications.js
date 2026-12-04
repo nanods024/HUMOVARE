@@ -11,16 +11,6 @@ import { renderTemplate } from './templates/index.js';
  * worse than none. Each resolves with the send outcome and never rejects.
  */
 
-export function sendAdminPasswordReset({ admin, resetUrl, tokenHash, expiresInMinutes }) {
-  return sendEmail({
-    type: EMAIL_TYPES.ADMIN_PASSWORD_RESET,
-    to: admin.email,
-    idempotencyKey: `admin-password-reset:${admin._id}:${String(tokenHash).slice(0, 24)}`,
-    retryable: false,
-    render: () => renderTemplate(EMAIL_TYPES.ADMIN_PASSWORD_RESET, { name: admin.name, resetUrl, expiresInMinutes }),
-  });
-}
-
 export function notifyAdminPasswordChanged(admin) {
   const changedAt = admin.passwordChangedAt ?? new Date();
   return sendEmail({
@@ -87,4 +77,4 @@ export async function notifyPanelLocked({ lockedUntil, ip, lastEmail }) {
   })));
 }
 
-export default { sendAdminPasswordReset, notifyAdminPasswordChanged, notifyAdminLockout, notifyPanelLocked };
+export default { notifyAdminPasswordChanged, notifyAdminLockout, notifyPanelLocked };

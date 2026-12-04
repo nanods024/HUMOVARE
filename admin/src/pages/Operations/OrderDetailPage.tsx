@@ -24,6 +24,7 @@ import { OrderEmailsPanel } from '@/components/orders/OrderEmailsPanel';
 import { OrderShipmentPanel } from '@/components/orders/OrderShipmentPanel';
 import { OrderPaymentPanel } from '@/components/orders/OrderPaymentPanel';
 import { ShippingLabel } from '@/components/orders/ShippingLabel';
+import { OrderReturnsPanel } from '@/components/orders/OrderReturnsPanel';
 
 /** The journey a parcel takes, left to right. */
 const STEPS: { status: OrderStatus; label: string; icon: LucideIcon }[] = [
@@ -572,6 +573,7 @@ export function OrderDetailPage() {
               <OrderShipmentPanel order={order} canUpdate={canUpdate} />
             )}
             {order.paymentMethod === 'ONLINE' && <OrderPaymentPanel order={order} canVerify={canUpdate} />}
+            {order.orderStatus === 'DELIVERED' && <OrderReturnsPanel orderId={order._id} refundedAmount={order.refundedAmount} />}
           </div>
 
           <div className="space-y-4 lg:col-span-2 lg:col-start-1 lg:row-start-1">

@@ -138,12 +138,13 @@ check('wrong admin password 401s', badLogin.status === 401);
 check('admin login error does not name the field', /incorrect/i.test(badLogin.json.message));
 
 // ── 2. A customer token must never work on admin routes ──────────────────────
-const customerLogin = await publicApi('POST', '/api/auth/login', {
-  email: 'demo@humovare.com',
-  password: 'Humovare@2025',
-});
-check('customer can still sign in', customerLogin.status === 200);
-const customerToken = customerLogin.json.data.accessToken;
+// Customers sign in with Google only; the verifier is faked (lib/customer.mjs).
+const { installFakeGoogle, signInCustomer } = await import('./lib/customer.mjs');
+await installFakeGoogle();
+
+const customerLogin = await signInCustomer(BASE, { name: 'Admin Probe', email: 'admin.probe.customer@gmail.com' });
+check('customer can still sign in (Google)', customerLogin.status === 201 || customerLogin.status === 200, `status ${customerLogin.status}`);
+const customerToken = customerLogin.accessToken;
 
 const escalation = await fetch(`${BASE}/api/admin/dashboard`, {
   headers: { Authorization: `Bearer ${customerToken}` },
@@ -601,9 +602,9 @@ check('non-super-admin cannot delete admins', contentDeleteAttempt.status === 40
 // ── Super-admin-only permanent deletes: orders and customers ─────────────────
 {
   const email = `delete.me.${Date.now()}@gmail.com`;
-  const reg = await publicApi('POST', '/api/auth/register', { name: 'Delete Me', email, password: 'Humovare@2025' });
-  const token = reg.json?.data?.accessToken;
-  check('a throwaway customer can register', Boolean(token), `status ${reg.status}`);
+  const reg = await signInCustomer(BASE, { name: 'Delete Me', email });
+  const token = reg.accessToken;
+  check('a throwaway customer can sign up (Google)', reg.status === 201 && Boolean(token), `status ${reg.status}`);
   const customerId = reg.json?.data?.user?._id ?? reg.json?.data?.user?.id;
 
   const catalogue = (await publicApi('GET', '/api/products?limit=60')).json.data.products;
@@ -647,8 +648,10 @@ check('non-super-admin cannot delete admins', contentDeleteAttempt.status === 40
   check('super admin can delete a customer', customerGone.status === 200);
   check('…the customer is gone for the admin', (await adminApi('GET', `/customers/${customerId}`)).status === 404);
   check('…their session stops working', (await publicApi('GET', '/api/users/me/addresses', null, token)).status === 401);
-  const relogin = await publicApi('POST', '/api/auth/login', { email, password: 'Humovare@2025' });
-  check('…and they cannot sign in again', relogin.status === 401);
+  // The deleted record is not revived: the same Google account starts afresh.
+  const relogin = await signInCustomer(BASE, { name: 'Delete Me', email });
+  check('…and signing in again never revives the deleted account', relogin.status === 201 && relogin.created === true
+    && relogin.user?.id !== customerId, `status ${relogin.status}`);
 
   const audit = await adminApi('GET', '/audit-logs?limit=20');
   const actions = (audit.json?.data?.logs ?? audit.json?.data?.items ?? []).map((l) => l.action);
@@ -884,34 +887,14 @@ console.log('\n── Security ──');
   const personal = await adminApi('POST', '/admin-users', { name: 'Priya Raman', email: 'priya@humovare.test', password: 'Priya#Summer2026', role: 'ADMIN' });
   check('a password containing the admin\'s own name is rejected', personal.status === 400);
 
-  // ── Forgot / reset password ──
+  // ── No self-service reset: a super admin resets admin passwords ──
   memoryTransport.reset();
-  const forgotUnknown = await adminApi('POST', '/auth/forgot-password', { email: 'nobody.here@humovare.test' }, { useCookies: false });
-  const forgotKnown = await adminApi('POST', '/auth/forgot-password', { email: target }, { useCookies: false });
-  check('forgot password answers the same for known and unknown emails', forgotUnknown.status === 200 && forgotKnown.json.message === forgotUnknown.json.message);
+  const forgotGone = await adminApi('POST', '/auth/forgot-password', { email: target }, { useCookies: false });
+  check('admin forgot-password endpoint is gone', [401, 404].includes(forgotGone.status), `status=${forgotGone.status}`);
+  const resetGone = await adminApi('POST', '/auth/reset-password', { token: 'f'.repeat(64), password: 'Condor^Willow85' }, { useCookies: false });
+  check('admin reset-password endpoint is gone', [401, 404].includes(resetGone.status), `status=${resetGone.status}`);
   await new Promise((resolve) => { setTimeout(resolve, 300); });
-  const resetMail = memoryTransport.outbox.find((m) => m.to === target);
-  check('a reset email goes only to the real admin', Boolean(resetMail) && memoryTransport.outbox.every((m) => m.to !== 'nobody.here@humovare.test'));
-  const token = resetMail?.text?.match(/token=([a-f0-9]{64})/)?.[1];
-  check('the email carries a one-time link', Boolean(token));
-  const stored = await AdminUser.findOne({ email: target }).select('+resetTokenHash').lean();
-  check('only a hash of the token is stored', stored?.resetTokenHash && stored.resetTokenHash !== token);
-
-  const liveBefore = await rawLogin(target, targetPass);
-  const liveCookies = mergeCookies('', liveBefore.setCookie);
-  for (let i = 0; i < 3; i += 1) await rawLogin(target, `wrong-${i}`);
-  const weakReset = await adminApi('POST', '/auth/reset-password', { token, password: 'weakpass' }, { useCookies: false });
-  check('a weak new password is refused on reset', weakReset.status === 422);
-  const newPass = 'Condor^Willow85';
-  const didReset = await adminApi('POST', '/auth/reset-password', { token, password: newPass }, { useCookies: false });
-  check('the link resets the password', didReset.status === 200);
-  const reuse = await adminApi('POST', '/auth/reset-password', { token, password: 'Another^Pass777' }, { useCookies: false });
-  check('the same link cannot be used twice', reuse.status === 400 && reuse.json.code === 'RESET_TOKEN_INVALID');
-  check('existing sessions are signed out by a reset', (await adminApi('GET', '/auth/me', null, { cookies: liveCookies })).status === 401);
-  check('a reset lifts the sign-in lock; the new password works', (await rawLogin(target, newPass)).status === 200);
-  check('the old password no longer works', (await rawLogin(target, targetPass)).status === 401);
-  const bogus = await adminApi('POST', '/auth/reset-password', { token: 'f'.repeat(64), password: newPass }, { useCookies: false });
-  check('an invented token is refused', bogus.status === 400);
+  check('no reset email is sent', memoryTransport.outbox.length === 0);
 
   // ── Whole admin panel blocked for a network after 3 wrong passwords ──
   const attackerIp = '192.0.2.50';
@@ -928,10 +911,6 @@ console.log('\n── Security ──');
   check('reloading the admin panel from that network still shows it blocked', statusAfterRefresh.status === 423);
   const ownerFromBlocked = await rawLogin('owner@humovare.test', 'Humovare@Admin2025', fromIp(attackerIp));
   check('even the correct password is refused from that network', ownerFromBlocked.status === 423 && ownerFromBlocked.json.code === 'IP_BLOCKED');
-  const forgotFromBlocked = await fetch(`${BASE}/api/admin/auth/forgot-password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...fromIp(attackerIp) }, body: JSON.stringify({ email: target }),
-  });
-  check('password reset is refused from that network', forgotFromBlocked.status === 423);
   const sessionFromBlocked = await fetch(`${BASE}/api/admin/auth/me`, { headers: { Cookie: adminCookies, ...fromIp(attackerIp) } });
   check('an already signed-in session on that network is refused too', sessionFromBlocked.status === 423);
   const newBrowser = await fetch(`${BASE}/api/admin/auth/status`, { headers: { 'User-Agent': 'Another-Browser/2.0', ...fromIp(attackerIp) } });
@@ -976,10 +955,6 @@ console.log('\n── Security ──');
   check('a completely different network is locked out too', cleanNetwork.status === 423);
   const rightPasswordDuringLock = await rawLogin('owner@humovare.test', 'Humovare@Admin2025', fromIp('198.18.0.2'));
   check('even the correct owner password is refused during the lock', rightPasswordDuringLock.status === 423);
-  const forgotDuringLock = await fetch(`${BASE}/api/admin/auth/forgot-password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...fromIp('198.18.0.3') }, body: JSON.stringify({ email: target }),
-  });
-  check('password reset is refused during the lock', forgotDuringLock.status === 423);
   const shopDuringLock = await fetch(`${BASE}/api/products?limit=1`, { headers: fromIp('198.18.0.4') });
   check('the storefront keeps working during the lock', shopDuringLock.status === 200);
   check('the panel lock is in the audit log', Boolean(await AuditLog.findOne({ action: 'ADMIN_PANEL_LOCKED' }).lean()));
@@ -1297,8 +1272,8 @@ check('re-seeding twice changes nothing the second time', before === after);
 
   // A COD order above the limit is refused by the server, whatever the page shows.
   const email = `cod.limit.${Date.now()}@gmail.com`;
-  const reg = await publicApi('POST', '/api/auth/register', { name: 'Cod Limit', email, password: 'Humovare@2025' });
-  const token = reg.json?.data?.accessToken;
+  const reg = await signInCustomer(BASE, { name: 'Cod Limit', email });
+  const token = reg.accessToken;
   const catalogue = (await publicApi('GET', '/api/products?limit=60')).json.data.products;
   const detail = (await publicApi('GET', `/api/products/${catalogue[0].slug}`)).json.data.product;
   const variant = detail.variants.find((v) => v.stock > 1);

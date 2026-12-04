@@ -9,3 +9,4 @@ export * from './orders';
 export * from './users';
 export * from './storefront';
 export * from './feedback';
+export * from './returns';

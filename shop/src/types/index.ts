@@ -252,6 +252,8 @@ export interface OrderItem {
   price: number;
   mrp: number;
   lineTotal: number;
+  /** Units checked back in from a return. */
+  returnedQuantity?: number;
 }
 
 export interface Order {
@@ -332,4 +334,62 @@ export interface ProductQuery {
   onSale?: boolean;
   search?: string;
   sort?: string;
+}
+
+// ── Returns ────────────────────────────────────────────────────────────────
+
+export type ReturnStatus =
+  | 'REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'PICKED_UP'
+  | 'RECEIVED'
+  | 'REFUNDED'
+  | 'CANCELLED';
+
+export interface ReturnItem {
+  orderItemIndex: number;
+  name: string;
+  slug: string;
+  sku: string;
+  image: string;
+  size: string;
+  color: string;
+  quantity: number;
+  price: number;
+  amount: number;
+}
+
+export interface ReturnRequest {
+  _id: string;
+  returnNumber: string;
+  order: string;
+  orderNumber: string;
+  items: ReturnItem[];
+  reason: string;
+  note: string;
+  photos: { url: string }[];
+  status: ReturnStatus;
+  statusHistory: { status: ReturnStatus; note: string; at: string }[];
+  itemsTotal: number;
+  pickup?: { carrier?: string; trackingNumber?: string; trackingUrl?: string };
+  refund?: { amount: number; method: string; reference: string; refundedAt: string | null };
+  createdAt: string;
+}
+
+export interface ReturnEligibility {
+  eligible: boolean;
+  reason: string | null;
+  windowDays: number;
+  closesAt: string | null;
+  lines: { index: number; returnable: number }[];
+}
+
+export interface ReturnPhotoUpload {
+  publicId: string;
+  version: number;
+  signature: string;
+  format?: string;
+  /** Local preview only; the server rebuilds the URL itself. */
+  previewUrl: string;
 }

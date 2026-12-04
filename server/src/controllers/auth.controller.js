@@ -11,26 +11,6 @@ function attachSession(res, { refreshToken }) {
   res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
 }
 
-export const register = asyncHandler(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.register(req.body);
-  attachSession(res, { refreshToken });
-
-  return sendCreated(res, {
-    message: `Welcome to HUMOVARE, ${user.name.split(' ')[0]}`,
-    data: { user, accessToken },
-  });
-});
-
-export const login = asyncHandler(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.login(req.body);
-  attachSession(res, { refreshToken });
-
-  return sendSuccess(res, {
-    message: 'Signed in successfully',
-    data: { user, accessToken },
-  });
-});
-
 export const google = asyncHandler(async (req, res) => {
   const { user, created, accessToken, refreshToken } = await authService.googleSignIn(req.body.credential);
   attachSession(res, { refreshToken });
@@ -75,29 +55,3 @@ export const logout = asyncHandler(async (req, res) => {
 export const me = asyncHandler(async (req, res) =>
   sendSuccess(res, { message: 'Account fetched', data: { user: req.user.toPublicJSON() } }),
 );
-
-export const forgotPassword = asyncHandler(async (req, res) => {
-  await authService.requestPasswordReset(req.body.email);
-
-  // Always the same message and the same body, whether or not the address is
-  // registered — nothing from the service result reaches the response.
-  return sendSuccess(res, {
-    message: 'If that email is registered, a reset link is on its way',
-    data: { sent: true },
-  });
-});
-
-export const resetPassword = asyncHandler(async (req, res) => {
-  await authService.resetPassword(req.body);
-  return sendSuccess(res, { message: 'Password updated. Please sign in.', data: null });
-});
-
-export const changePassword = asyncHandler(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.changePassword(
-    req.user._id,
-    req.body,
-  );
-  attachSession(res, { refreshToken });
-
-  return sendSuccess(res, { message: 'Password updated', data: { user, accessToken } });
-});

@@ -12,6 +12,7 @@ import {
   notifyPaymentFailed,
   awaitEmail,
 } from '../email/notifications.js';
+import { notifyStoreNewOrder } from '../email/storeAlerts.js';
 import * as phonepe from './phonepe.client.js';
 import { verifyWebhookAuthorization, webhookEventName, WEBHOOK_EVENTS } from './phonepe.webhook.js';
 import {
@@ -406,6 +407,8 @@ export async function settleOrderForPaidAttempt(won, { source, wasGivenUp = fals
       awaitEmail(notifyPaymentSucceeded(confirmed._id)),
       awaitEmail(notifyOrderConfirmed(confirmed._id)),
     ]);
+    // Paid: now it is a real order for the store.
+    void notifyStoreNewOrder(confirmed._id);
     return { status: 'paid', order: confirmed, emails: { receipt, confirmation } };
   }
 

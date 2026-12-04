@@ -26,6 +26,8 @@ const orderItemSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     mrp: { type: Number, required: true, min: 0 },
     lineTotal: { type: Number, required: true, min: 0 },
+    /** Units checked back in from returns. Revenue and bestsellers net these out. */
+    returnedQuantity: { type: Number, default: 0, min: 0 },
   },
   { _id: false },
 );
@@ -106,6 +108,12 @@ const orderSchema = new mongoose.Schema(
       index: true,
     },
     statusHistory: { type: [statusEventSchema], default: [] },
+
+    /**
+     * Money paid back through returns, in rupees. Revenue is total minus this,
+     * so it only moves when a refund is actually recorded.
+     */
+    refundedAmount: { type: Number, default: 0, min: 0 },
 
     customerNote: { type: String, trim: true, maxlength: 500, default: '' },
     cancelledAt: { type: Date, default: null },

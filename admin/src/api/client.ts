@@ -135,8 +135,7 @@ http.interceptors.response.use(
       onBlocked?.(blockedUntil, blockScopeFrom(error));
       return Promise.reject(error);
     }
-    const isAuthRoute = url.includes('/auth/refresh') || url.includes('/auth/login')
-      || url.includes('/auth/forgot-password') || url.includes('/auth/reset-password');
+    const isAuthRoute = url.includes('/auth/refresh') || url.includes('/auth/login');
 
     if (status === 401 && original && !original._retried && !isAuthRoute) {
       original._retried = true;

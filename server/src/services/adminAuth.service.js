@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { AdminUser } from '../models/AdminUser.js';
 import { AdminSession } from '../models/AdminSession.js';
@@ -17,13 +16,9 @@ import { ADMIN_ROLES, ALL_PERMISSIONS } from '../constants/permissions.js';
 import {
   withPasswordGuard,
   lockoutErrorFor,
-  clearFailures,
   compareWithoutAccount,
 } from './adminLoginGuard.service.js';
-import {
-  sendAdminPasswordReset,
-  notifyAdminPasswordChanged,
-} from './email/adminNotifications.js';
+import { notifyAdminPasswordChanged } from './email/adminNotifications.js';
 
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -361,71 +356,6 @@ export async function changeOwnPassword(adminId, { currentPassword, newPassword 
   return AdminUser.findById(adminId).select('+tokenVersion');
 }
 
-/**
- * Starts a self-service reset. Always resolves the same way whether or not
- * the email belongs to an admin, and sends nothing for unknown or disabled
- * accounts. The email is sent without waiting, so response time does not
- * reveal which case happened either.
- */
-export async function requestPasswordReset({ email }) {
-  const admin = await AdminUser.findOne({ email }).select('+resetRequestedAt');
-  if (!admin || !admin.isActive) return null;
-
-  // One link every two minutes per account is plenty; extra requests are
-  // silently ignored rather than refused.
-  const now = Date.now();
-  if (admin.resetRequestedAt && now - admin.resetRequestedAt.getTime() < 2 * MINUTE_MS) return null;
-
-  const token = crypto.randomBytes(32).toString('hex');
-  const tokenHash = hashToken(token);
-  const expiresInMinutes = env.adminSecurity.resetTokenMinutes;
-
-  admin.resetTokenHash = tokenHash;
-  admin.resetTokenExpiresAt = new Date(now + expiresInMinutes * MINUTE_MS);
-  admin.resetRequestedAt = new Date(now);
-  await admin.save();
-
-  const resetUrl = `${env.adminPublicUrl}/reset-password?token=${token}`;
-  sendAdminPasswordReset({ admin, resetUrl, tokenHash, expiresInMinutes }).catch((error) => {
-    logger.error('Admin password reset email failed', { message: error?.message });
-  });
-
-  return admin;
-}
-
-/** Completes a reset. The link works once, then never again. */
-export async function resetPasswordWithToken({ token, password }) {
-  const invalid = ApiError.badRequest('This reset link is invalid or has expired. Request a new one.', { code: 'RESET_TOKEN_INVALID' });
-  const tokenHash = hashToken(String(token ?? ''));
-
-  const admin = await AdminUser.findOne({
-    resetTokenHash: tokenHash,
-    resetTokenExpiresAt: { $gt: new Date() },
-  }).select('+passwordHash +tokenVersion +resetTokenHash +resetTokenExpiresAt');
-  if (!admin || !admin.isActive) throw invalid;
-
-  assertPasswordAllowed(password, admin);
-
-  // Claim the token atomically, so two submissions of the same link cannot
-  // both succeed.
-  const claimed = await AdminUser.updateOne(
-    { _id: admin._id, resetTokenHash: tokenHash },
-    { $set: { resetTokenHash: null, resetTokenExpiresAt: null } },
-  );
-  if (!claimed.modifiedCount) throw invalid;
-
-  await admin.setPassword(password);
-  admin.mustChangePassword = false;
-  await admin.save();
-
-  await revokeAllSessions(admin._id, 'password-reset-by-email');
-  // Proving control of the inbox is enough to lift a sign-in lock.
-  await clearFailures(admin.email);
-  notifyAdminPasswordChanged(admin).catch(() => {});
-
-  return admin;
-}
-
 export default {
   login,
   refresh,
@@ -436,8 +366,6 @@ export default {
   changeOwnPassword,
   startSession,
   reauthenticate,
-  requestPasswordReset,
-  resetPasswordWithToken,
   assertPasswordAllowed,
   assertSessionFresh,
   sessionPolicy,

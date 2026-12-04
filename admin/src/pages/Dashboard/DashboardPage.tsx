@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar,
 } from 'recharts';
-import { IndianRupee, ShoppingCart, Users, Package, TriangleAlert, ArrowRight, ChevronRight } from 'lucide-react';
+import { IndianRupee, ShoppingCart, Users, Package, TriangleAlert, ArrowRight, ChevronRight, RotateCcw } from 'lucide-react';
 
 import { dashboardApi } from '@/api/endpoints';
 import { queryKeys } from '@/lib/queryKeys';
@@ -19,6 +19,7 @@ const STAT_TONES = [
   'from-info/15 to-info/5 text-info',
   'from-success/15 to-success/5 text-success',
   'from-warning/20 to-warning/5 text-warning',
+  'from-danger/15 to-danger/5 text-danger',
 ];
 
 const TOOLTIP_STYLE = {
@@ -49,13 +50,18 @@ export function DashboardPage() {
 
   const totals = data?.totals;
   const products = data?.products;
+  const returns = data?.returns;
 
-  const stats = [
+  const stats: { label: string; value: string; icon: typeof IndianRupee; hint: string; to?: string }[] = [
     {
-      label: 'Revenue',
+      label: 'Net revenue',
       value: totals ? formatPrice(totals.revenue) : '—',
       icon: IndianRupee,
-      hint: totals ? `${formatNumber(totals.itemsSold)} items sold` : '',
+      hint: totals
+        ? totals.refunded > 0
+          ? `${formatPrice(totals.grossRevenue)} sold − ${formatPrice(totals.refunded)} refunded · ${formatNumber(totals.itemsSold)} items kept`
+          : `${formatNumber(totals.itemsSold)} items sold`
+        : '',
     },
     {
       label: 'Orders',
@@ -74,6 +80,15 @@ export function DashboardPage() {
       value: products ? formatNumber(products.active) : '—',
       icon: Package,
       hint: products ? `${formatNumber(products.total)} total` : '',
+    },
+    {
+      label: 'Returns',
+      value: returns ? formatNumber(returns.requested) : '—',
+      icon: RotateCcw,
+      hint: returns
+        ? `awaiting review · ${formatNumber(returns.inProgress)} in progress · ${formatNumber(totals?.itemsReturned ?? 0)} items back this period`
+        : '',
+      to: '/returns',
     },
   ];
 
@@ -104,9 +119,11 @@ export function DashboardPage() {
         }
       />
 
-      <div className="stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat, index) => (
-          <div key={stat.label} className="panel panel-interactive group relative overflow-hidden p-5">
+      <div className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {stats.map((stat, index) => {
+          const tileClass = 'panel panel-interactive group relative block overflow-hidden p-5';
+          const body = (
+          <>
             {/* A soft wash in the stat's colour, strongest on hover. */}
             <div
               className={cn(
@@ -134,8 +151,14 @@ export function DashboardPage() {
               </p>
             )}
             {stat.hint && <p className="relative mt-1 text-xs text-ink-muted">{stat.hint}</p>}
-          </div>
-        ))}
+          </>
+          );
+          return stat.to ? (
+            <Link key={stat.label} to={stat.to} className={tileClass}>{body}</Link>
+          ) : (
+            <div key={stat.label} className={tileClass}>{body}</div>
+          );
+        })}
       </div>
 
       {/* Inventory alerts earn a place at the top — they are the numbers that

@@ -44,6 +44,7 @@ export const queryKeys = {
     lists: ['orders', 'list'] as const,
     list: (params: Record<string, unknown>) => ['orders', 'list', params] as const,
     detail: (id: string) => ['orders', 'detail', id] as const,
+    returns: (id: string) => ['orders', 'returns', id] as const,
     paymentMethods: ['orders', 'payment-methods'] as const,
   },
 };

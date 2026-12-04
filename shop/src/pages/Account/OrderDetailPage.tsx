@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { ErrorState } from '@/components/ui/States';
 import { OrderStatusBadge } from '@/components/account/OrderStatusBadge';
+import { OrderReturns } from '@/components/account/OrderReturns';
 import type { Order } from '@/types';
 
 export function OrderDetailPage() {
@@ -244,6 +245,8 @@ export function OrderDetailPage() {
           ))}
         </ul>
       </section>
+
+      <OrderReturns order={data} />
 
       <div className="grid gap-6 sm:grid-cols-2">
         <section aria-labelledby="address-heading" className="acct-card p-5 sm:p-6">

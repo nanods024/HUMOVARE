@@ -4,6 +4,12 @@ import rateLimit from 'express-rate-limit';
 
 import * as adminAuthController from '../controllers/adminAuth.controller.js';
 import * as admin from '../controllers/admin.controller.js';
+import * as adminReturns from '../controllers/adminReturn.controller.js';
+import {
+  adminListReturnsSchema,
+  adminUpdateReturnStatusSchema,
+  adminUpdatePickupSchema,
+} from '../validators/return.validator.js';
 
 import { validate } from '../middleware/validation.middleware.js';
 import {
@@ -16,7 +22,7 @@ import {
   noStore,
   rejectBlockedIp,
 } from '../middleware/adminAuth.middleware.js';
-import { writeLimiter, passwordResetLimiter } from '../middleware/rateLimit.middleware.js';
+import { writeLimiter } from '../middleware/rateLimit.middleware.js';
 import { env } from '../config/env.js';
 import { sendError } from '../utils/response.js';
 import { PERMISSIONS as P } from '../constants/permissions.js';
@@ -30,8 +36,6 @@ import {
   deleteAdminSchema, deleteOrderSchema, deleteCustomerSchema,
   unlockAdminSchema,
   adminReauthSchema,
-  adminForgotPasswordSchema,
-  adminResetPasswordSchema,
   resetAdminPasswordSchema,
   updateRoleSchema,
   createSectionSchema,
@@ -116,8 +120,6 @@ router.use(rejectBlockedIp);
 router.post('/auth/login', adminLoginLimiter, validate(adminLoginSchema), adminAuthController.login);
 router.post('/auth/refresh', adminAuthController.refresh);
 router.get('/auth/status', adminAuthController.status);
-router.post('/auth/forgot-password', passwordResetLimiter, validate(adminForgotPasswordSchema), adminAuthController.forgotPassword);
-router.post('/auth/reset-password', adminLoginLimiter, validate(adminResetPasswordSchema), adminAuthController.resetPassword);
 
 // ── Everything below requires an authenticated admin ─────────────────────────
 // `requireAdminAuth` runs before every route, so no admin endpoint can be
@@ -187,6 +189,12 @@ router.get('/orders/:id/payments', requirePermission(P.ORDERS_READ), validate({ 
 router.post('/orders/:id/payments/verify', requirePermission(P.ORDERS_UPDATE), writeLimiter, validate({ params: idParam }), admin.verifyOrderPayment);
 router.get('/orders/:id/emails', requirePermission(P.ORDERS_READ), validate({ params: idParam }), admin.listOrderEmails);
 router.post('/orders/:id/emails/:eventId/retry', requirePermission(P.ORDERS_UPDATE), writeLimiter, validate(orderEmailRetrySchema), admin.retryOrderEmail);
+
+// Returns: approve or reject, collect, check in (restock), record the refund.
+router.get('/returns', requirePermission(P.ORDERS_READ), validate(adminListReturnsSchema), adminReturns.listReturns);
+router.get('/returns/:id', requirePermission(P.ORDERS_READ), validate({ params: idParam }), adminReturns.getReturn);
+router.put('/returns/:id/status', requirePermission(P.ORDERS_UPDATE), writeLimiter, validate(adminUpdateReturnStatusSchema), adminReturns.updateReturnStatus);
+router.put('/returns/:id/pickup', requirePermission(P.ORDERS_UPDATE), writeLimiter, validate(adminUpdatePickupSchema), adminReturns.updateReturnPickup);
 
 // ── Customers ────────────────────────────────────────────────────────────────
 router.get('/customers', requirePermission(P.CUSTOMERS_READ), admin.listCustomers);

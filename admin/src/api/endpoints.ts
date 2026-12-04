@@ -8,6 +8,9 @@ import type {
   FeedbackMessage,
   FeedbackStatus,
   AdminOrder,
+  AdminReturn,
+  ReturnStatus,
+  ReturnStatusInput,
   AdminProduct,
   AdminProductRow,
   AdminUser,
@@ -55,8 +58,6 @@ export const authApi = {
   /** 200 when this network may use the admin panel; 423 IP_BLOCKED when not. */
   status: () => api.get<{ blocked: boolean; security: SecurityPolicy }>('/auth/status'),
   reauth: (password: string) => api.post<{ authenticatedAt: string; reauthMinutes: number }>('/auth/reauth', { password }),
-  forgotPassword: (email: string) => api.post<null>('/auth/forgot-password', { email }),
-  resetPassword: (token: string, password: string) => api.post<null>('/auth/reset-password', { token, password }),
   sessions: () =>
     api.get<{ sessions: { ip: string; userAgent: string; createdAt: string; revokedAt: string | null }[] }>(
       '/auth/sessions',
@@ -154,6 +155,25 @@ export const ordersApi = {
   addNote: (id: string, note: string) => api.post<{ order: AdminOrder }>(`/orders/${id}/notes`, { note }),
   /** Super admin only. Permanent. */
   remove: (id: string) => api.delete<{ deleted: boolean; restocked: boolean }>(`/orders/${id}`),
+};
+
+type ReturnsList = Paged<'returns', AdminReturn> & {
+  counts: Partial<Record<ReturnStatus, number>>;
+  reasons: Record<string, string>;
+};
+
+export const returnsApi = {
+  list: (params: Record<string, unknown> = {}) => api.get<ReturnsList>(`/returns${toQuery(params)}`),
+  get: (id: string) =>
+    api.get<{
+      return: AdminReturn;
+      order: Pick<AdminOrder, '_id' | 'orderNumber' | 'total' | 'refundedAmount' | 'paymentMethod' | 'paymentStatus' | 'shippingAddress'> & { deliveredAt?: string | null } | null;
+      reasons: Record<string, string>;
+    }>(`/returns/${id}`),
+  updateStatus: (id: string, payload: ReturnStatusInput) =>
+    api.put<{ return: AdminReturn }>(`/returns/${id}/status`, payload),
+  updatePickup: (id: string, pickup: { carrier?: string; trackingNumber?: string; trackingUrl?: string }) =>
+    api.put<{ return: AdminReturn }>(`/returns/${id}/pickup`, pickup),
 };
 
 export const customersApi = {

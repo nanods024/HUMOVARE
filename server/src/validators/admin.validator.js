@@ -81,17 +81,6 @@ export const adminReauthSchema = {
   body: z.object({ password: z.string().min(1, 'Enter your password').max(200) }),
 };
 
-export const adminForgotPasswordSchema = {
-  body: z.object({ email }),
-};
-
-export const adminResetPasswordSchema = {
-  body: z.object({
-    token: z.string().regex(/^[a-f0-9]{64}$/, 'This reset link is invalid'),
-    password: adminPassword,
-  }),
-};
-
 export const deleteCustomerSchema = {
   params: z.object({ id: objectId }),
   query: z.object({ orders: z.enum(['true', 'false']).optional() }),

@@ -28,6 +28,11 @@ export const queryKeys = {
     emails: (id: string) => ['orders', 'emails', id] as const,
     payments: (id: string) => ['orders', 'payments', id] as const,
   },
+  returns: {
+    all: ['returns'] as const,
+    list: (params: Record<string, unknown>) => ['returns', 'list', params] as const,
+    detail: (id: string) => ['returns', 'detail', id] as const,
+  },
   customers: {
     all: ['customers'] as const,
     list: (params: Record<string, unknown>) => ['customers', 'list', params] as const,

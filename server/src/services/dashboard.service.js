@@ -2,9 +2,15 @@ import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { User } from '../models/User.js';
 import { ORDER_STATUS, LOW_STOCK_THRESHOLD } from '../constants/index.js';
+import { returnSummary } from './return.service.js';
 
 /** Orders that represent real revenue — cancelled ones are excluded. */
 const REVENUE_MATCH = { orderStatus: { $ne: ORDER_STATUS.CANCELLED } };
+
+/** What an order actually kept: its total less anything refunded through returns. */
+const NET_TOTAL = { $subtract: ['$total', { $ifNull: ['$refundedAmount', 0] }] };
+/** Units of a line that stayed sold, once returns are checked back in. */
+const KEPT_UNITS = { $subtract: ['$items.quantity', { $ifNull: ['$items.returnedQuantity', 0] }] };
 
 /** Resolves a named range, or a custom from/to pair, into dates. */
 export function resolveRange(range = 'last-30-days', from, to) {
@@ -61,15 +67,19 @@ export async function getDashboard({ range, from, to } = {}) {
     topProducts,
     recentOrders,
     lowStock,
+    returns,
   ] = await Promise.all([
     Order.aggregate([
       { $match: { ...REVENUE_MATCH, ...inRange } },
       {
         $group: {
           _id: null,
-          revenue: { $sum: '$total' },
+          revenue: { $sum: NET_TOTAL },
+          grossRevenue: { $sum: '$total' },
+          refunded: { $sum: { $ifNull: ['$refundedAmount', 0] } },
           orders: { $sum: 1 },
           items: { $sum: { $sum: '$items.quantity' } },
+          returnedItems: { $sum: { $sum: '$items.returnedQuantity' } },
         },
       },
     ]),
@@ -108,7 +118,7 @@ export async function getDashboard({ range, from, to } = {}) {
       {
         $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-          revenue: { $sum: '$total' },
+          revenue: { $sum: NET_TOTAL },
           orders: { $sum: 1 },
         },
       },
@@ -124,10 +134,17 @@ export async function getDashboard({ range, from, to } = {}) {
           name: { $first: '$items.name' },
           slug: { $first: '$items.slug' },
           image: { $first: '$items.image' },
-          unitsSold: { $sum: '$items.quantity' },
-          revenue: { $sum: '$items.lineTotal' },
+          unitsSold: { $sum: KEPT_UNITS },
+          unitsReturned: { $sum: { $ifNull: ['$items.returnedQuantity', 0] } },
+          revenue: {
+            $sum: {
+              $subtract: ['$items.lineTotal', { $multiply: [{ $ifNull: ['$items.returnedQuantity', 0] }, '$items.price'] }],
+            },
+          },
         },
       },
+      // A product whose every unit came back is not a bestseller.
+      { $match: { unitsSold: { $gt: 0 } } },
       { $sort: { unitsSold: -1 } },
       { $limit: 8 },
     ]),
@@ -143,18 +160,25 @@ export async function getDashboard({ range, from, to } = {}) {
       .sort({ stock: 1 })
       .limit(8)
       .lean(),
+
+    // Requests waiting on the team are counted whenever they were made.
+    returnSummary(),
   ]);
 
-  const totals = revenueAgg[0] ?? { revenue: 0, orders: 0, items: 0 };
+  const totals = revenueAgg[0] ?? { revenue: 0, grossRevenue: 0, refunded: 0, orders: 0, items: 0, returnedItems: 0 };
   const byStatus = Object.fromEntries(statusCounts.map((row) => [row._id, row.count]));
   const products = productCounts[0] ?? { total: 0, active: 0, outOfStock: 0, lowStock: 0 };
 
   return {
     range: { start, end, key: range ?? 'last-30-days' },
     totals: {
+      // Net of refunds: what the business kept from orders placed in the range.
       revenue: totals.revenue,
+      grossRevenue: totals.grossRevenue,
+      refunded: totals.refunded,
       orders: totals.orders,
-      itemsSold: totals.items,
+      itemsSold: totals.items - totals.returnedItems,
+      itemsReturned: totals.returnedItems,
       averageOrderValue: totals.orders ? Math.round(totals.revenue / totals.orders) : 0,
       customers: customerCount,
       newCustomers,
@@ -169,6 +193,14 @@ export async function getDashboard({ range, from, to } = {}) {
       cancelled: byStatus[ORDER_STATUS.CANCELLED] ?? 0,
     },
     products,
+    returns: {
+      // Waiting on the team, whenever they were made.
+      requested: returns.requested,
+      inProgress: returns.inProgress,
+      // For orders placed in the range — the same refunds taken off revenue.
+      refundedAmount: totals.refunded,
+      itemsReturned: totals.returnedItems,
+    },
     charts: {
       trend: revenueTrend.map((row) => ({ date: row._id, revenue: row.revenue, orders: row.orders })),
       topProducts,

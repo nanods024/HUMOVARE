@@ -5,6 +5,7 @@ import categoryRoutes from './category.routes.js';
 import cartRoutes from './cart.routes.js';
 import wishlistRoutes from './wishlist.routes.js';
 import orderRoutes from './order.routes.js';
+import returnRoutes from './return.routes.js';
 import userRoutes from './user.routes.js';
 import storefrontRoutes from './storefront.routes.js';
 import feedbackRoutes from './feedback.routes.js';
@@ -25,6 +26,7 @@ router.get('/', (_req, res) =>
         '/api/cart',
         '/api/wishlist',
         '/api/orders',
+        '/api/returns',
         '/api/users',
         '/api/homepage',
         '/api/shop-config',
@@ -43,6 +45,7 @@ router.use('/categories', categoryRoutes);
 router.use('/cart', cartRoutes);
 router.use('/wishlist', wishlistRoutes);
 router.use('/orders', orderRoutes);
+router.use('/returns', returnRoutes);
 router.use('/users', userRoutes);
 router.use('/payments', paymentRoutes);
 

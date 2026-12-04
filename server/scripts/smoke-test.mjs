@@ -163,46 +163,42 @@ const missing = await api('GET', '/api/products/not-a-real-product', null, { raw
 check('unknown slug 404s with envelope', missing.status === 404 && missing.json.success === false);
 
 console.log('\n── Auth ──');
-const badRegister = await api('POST', '/api/auth/register', { name: 'A', email: 'bad', password: '123' }, { raw: true });
-check('register validation rejects bad input', badRegister.status === 422 && Array.isArray(badRegister.json.error));
+// Customer sign-in is Google-only. The verifier is faked (see lib/customer.mjs);
+// everything after verification is the real code.
+const { installFakeGoogle, signInCustomer, removedRouteStatuses } = await import('./lib/customer.mjs');
+const restoreGoogle = await installFakeGoogle();
 
-const nonGmail = await api('POST', '/api/auth/register', {
-  name: 'Outlook User', email: 'someone@outlook.com', password: 'Humovare@2025',
-}, { raw: true });
-check('registration only accepts Gmail addresses', nonGmail.status === 422 && /gmail/i.test(JSON.stringify(nonGmail.json)));
+const removedRoutes = await removedRouteStatuses(BASE);
+check(
+  'removed customer password routes answer 404 (register, login, forgot/reset/change-password)',
+  Object.values(removedRoutes).every((status) => status === 404),
+  JSON.stringify(removedRoutes),
+);
 
-const lookalike = await api('POST', '/api/auth/register', {
-  name: 'Lookalike', email: 'someone@gmail.co', password: 'Humovare@2025',
-}, { raw: true });
-check('a look-alike domain is refused', lookalike.status === 422);
+const nonGmail = await signInCustomer(BASE, { email: 'someone@outlook.com' });
+check('new accounts only accept Gmail addresses', nonGmail.status === 400 && /gmail/i.test(JSON.stringify(nonGmail.json)));
 
-// Seeded accounts are on another domain: they must still be able to sign in.
-const legacyLogin = await api('POST', '/api/auth/login', { email: 'demo@humovare.com', password: 'Humovare@2025' }, { raw: true });
-check('an existing non-Gmail account can still sign in', legacyLogin.status === 200);
+const lookalike = await signInCustomer(BASE, { email: 'someone@gmail.co' });
+check('a look-alike domain is refused', lookalike.status === 400);
 
-const reg = await api('POST', '/api/auth/register', {
-  name: 'Test Shopper',
-  email: 'shopper.test@gmail.com',
-  password: 'Humovare@2025',
-});
-check('register succeeds', reg.success === true && Boolean(reg.data.accessToken));
-check('register never leaks passwordHash', JSON.stringify(reg).includes('passwordHash') === false);
-accessToken = reg.data.accessToken;
+// demo@humovare.com: Google is not the authority for that domain.
+const notAuthority = await signInCustomer(BASE, { sub: 'g-demo', email: 'demo@humovare.com' });
+check('Google cannot claim an account on a domain it does not host', notAuthority.status === 409);
 
-const dupe = await api('POST', '/api/auth/register', {
-  name: 'Test Shopper',
-  email: 'shopper.test@gmail.com',
-  password: 'Humovare@2025',
-}, { raw: true });
-check('duplicate email 409s', dupe.status === 409);
+// Seeded accounts are on another domain: the Workspace that hosts the domain
+// can still sign them in, linking to the existing account.
+const legacyLogin = await signInCustomer(BASE, { sub: 'g-demo-workspace', email: 'demo@humovare.com', hostedDomain: 'humovare.com' });
+check('an existing non-Gmail account can still sign in (its Workspace links to it)', legacyLogin.status === 200 && legacyLogin.created === false);
 
-const badLogin = await api('POST', '/api/auth/login', { email: 'shopper.test@gmail.com', password: 'wrongpass' }, { raw: true });
-check('wrong password 401s', badLogin.status === 401);
-check('login error does not reveal which field failed', /incorrect/i.test(badLogin.json.message));
+const reg = await signInCustomer(BASE, { name: 'Test Shopper', email: 'shopper.test@gmail.com' });
+check('first sign-in creates the account', reg.status === 201 && reg.created === true && Boolean(reg.accessToken));
+check('sign-in never leaks passwordHash', JSON.stringify(reg.json).includes('passwordHash') === false);
 
-const login = await api('POST', '/api/auth/login', { email: 'shopper.test@gmail.com', password: 'Humovare@2025' });
-accessToken = login.data.accessToken;
-check('login returns access token', Boolean(accessToken));
+const login = await signInCustomer(BASE, { name: 'Test Shopper', email: 'shopper.test@gmail.com' });
+check('signing in again returns the same account', login.status === 200 && login.user?.id === reg.user?.id);
+accessToken = login.accessToken;
+cookie = login.refreshCookie;
+check('sign-in returns access token and refresh cookie', Boolean(accessToken) && /^hv_refresh=/.test(cookie));
 
 const noAuth = await api('GET', '/api/cart', null, { raw: true });
 check('cart requires auth', noAuth.status === 401);
@@ -326,8 +322,9 @@ check('online checkout is refused while PhonePe is off', onlineOff.status === 40
 // Gmail-only rule, or simply never migrated — must never be blocked from
 // placing an order by its own email. Uses its own token so the shopper.test
 // session above is untouched.
-const demoLogin = await api('POST', '/api/auth/login', { email: 'demo@humovare.com', password: 'Humovare@2025' }, { raw: true });
-const demoHeaders = { Authorization: `Bearer ${demoLogin.json.data.accessToken}`, 'Content-Type': 'application/json' };
+// demo@humovare.com signs in through the Workspace that hosts its domain.
+const demoLogin = await signInCustomer(BASE, { sub: 'g-demo-workspace', email: 'demo@humovare.com', hostedDomain: 'humovare.com' });
+const demoHeaders = { Authorization: `Bearer ${demoLogin.accessToken}`, 'Content-Type': 'application/json' };
 // A different product/variant than productA, whose stock the checks above
 // and below track precisely.
 const demoProductSlug = saleList.data.products.find((p) => p._id !== productA._id)?.slug ?? saleList.data.products[0].slug;
@@ -367,7 +364,11 @@ const cancelAgain = await api('POST', `/api/orders/${order.data.order._id}/cance
 check('cannot cancel twice', cancelAgain.status === 409);
 
 console.log('\n── Security ──');
-const injection = await api('POST', '/api/auth/login', { email: { $ne: null }, password: { $ne: null } }, { raw: true });
+const injection = await fetch(`${BASE}/api/auth/google`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ credential: { $ne: null } }),
+});
 check('NoSQL operator injection blocked', injection.status === 422 || injection.status === 401);
 
 const adminAttempt = await api('POST', '/api/products', { name: 'Hack' }, { auth: true, raw: true });
@@ -381,8 +382,12 @@ check('customers cannot create products', [403, 404].includes(adminAttempt.statu
   const legacy = new User({ name: 'Legacy Admin', email: legacyEmail, role: 'admin' });
   await legacy.setPassword('Humovare@2025');
   await legacy.save();
-  const legacyLogin = await api('POST', '/api/auth/login', { email: legacyEmail, password: 'Humovare@2025' });
-  const legacyToken = legacyLogin.data.accessToken;
+  // Google refuses storefront accounts whose role is not "customer"; such a
+  // record may still hold a valid session from before, so mint one directly.
+  const legacyGoogle = await signInCustomer(BASE, { email: legacyEmail });
+  check('Google sign-in refuses a customer record whose role is not customer', legacyGoogle.status === 403);
+  const { signAccessToken } = await import('../src/utils/token.js');
+  const legacyToken = signAccessToken({ sub: legacy._id.toString(), role: legacy.role });
   const asLegacy = (method, path, body) => fetch(`${BASE}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${legacyToken}` },
@@ -394,10 +399,8 @@ check('customers cannot create products', [403, 404].includes(adminAttempt.statu
   check('…and cannot reach the admin API', [401, 403].includes((await asLegacy('GET', '/api/admin/orders')).status));
 }
 
-const otherUser = await api('POST', '/api/auth/register', {
-  name: 'Other Person', email: 'other.test@gmail.com', password: 'Humovare@2025',
-});
-const otherToken = otherUser.data.accessToken;
+const otherUser = await signInCustomer(BASE, { name: 'Other Person', email: 'other.test@gmail.com' });
+const otherToken = otherUser.accessToken;
 const crossRead = await fetch(`${BASE}/api/orders/${order.data.order._id}`, {
   headers: { Authorization: `Bearer ${otherToken}` },
 });
@@ -407,37 +410,20 @@ const notFound = await api('GET', '/api/does-not-exist', null, { raw: true });
 check('unknown route 404s with envelope', notFound.status === 404 && notFound.json.success === false);
 
 // ── Sign in with Google ──────────────────────────────────────────────────────
-// There are no Google keys to sign test tokens with, so the verifier is
-// swapped for one that reads the identity from the middle segment and accepts
-// only the signature "valid". Everything after verification is the real code.
+// The fake verifier installed in the Auth section reads the identity from the
+// credential's middle segment and accepts only the signature "valid".
 console.log('\n── Sign in with Google ──');
-const { setGoogleVerifier } = await import('../src/services/googleAuth.js');
 const { User } = await import('../src/models/User.js');
 const { memoryTransport: { outbox } } = await import('../src/services/email/transport.js');
-setGoogleVerifier(async (credential) => {
-  const [, body, signature] = credential.split('.');
-  if (signature !== 'valid') throw new Error('Invalid token signature');
-  return JSON.parse(Buffer.from(body, 'base64url').toString());
-});
+const { fakeGoogleCredential, postGoogleCredential } = await import('./lib/customer.mjs');
 
 const googleToken = (identity, signature = 'valid') =>
-  `header.${Buffer.from(JSON.stringify({ emailVerified: true, name: 'Google Shopper', hostedDomain: null, ...identity })).toString('base64url')}.${signature}`;
+  fakeGoogleCredential({ name: 'Google Shopper', ...identity }, signature);
 
 // Its own requests, so the shopper session above is untouched.
 async function google(credential) {
-  const res = await fetch(`${BASE}/api/auth/google`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential }),
-  });
-  return { status: res.status, json: await res.json().catch(() => ({})), cookie: res.headers.get('set-cookie') || '' };
-}
-
-async function post(path, body, token) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
-  return { status: res.status, json: await res.json().catch(() => ({})) };
+  const res = await postGoogleCredential(BASE, credential);
+  return { status: res.status, json: res.json, cookie: res.setCookie };
 }
 
 const providersRes = await api('GET', '/api/auth/providers');
@@ -474,52 +460,37 @@ check('only one account exists for that Google user', (await User.countDocuments
 const workspace = await google(googleToken({ sub: 'g-workspace', email: 'someone@company.com', hostedDomain: 'company.com' }));
 check('a new non-Gmail Google account is refused (Gmail-only rule)', workspace.status === 400 && /gmail/i.test(workspace.json.message));
 
-// shopper.test@gmail.com registered with a password earlier.
-const linked = await google(googleToken({ sub: 'g-shopper', email: 'shopper.test@gmail.com' }));
-check('Google links to an existing Gmail password account', linked.status === 200 && linked.json.data?.user?.id === reg.data.user.id);
-// Registration never proved who owned the address, so a password (or a
-// session) set before Google linked it may be a squatter's: both stop working.
-// The owner can set a password again through "Forgot password".
-const oldPassword = await post('/api/auth/login', { email: 'shopper.test@gmail.com', password: 'Humovare@2025' });
-check('linking Google retires a password set before the address was proven', oldPassword.status === 401);
+// A legacy account created with a password before sign-in went Google-only.
+// Registration never proved who owned the address, so the password and any
+// sessions on it may be a squatter's: linking Google retires both.
+const legacyShopper = new User({ name: 'Legacy Shopper', email: 'legacy.shopper@gmail.com' });
+await legacyShopper.setPassword('Humovare@2025');
+await legacyShopper.save();
+const linked = await google(googleToken({ sub: 'g-legacy-shopper', email: 'legacy.shopper@gmail.com' }));
+check('Google links to an existing (legacy password) Gmail account', linked.status === 200 && linked.json.data?.created === false
+  && linked.json.data?.user?.id === legacyShopper._id.toString());
+const linkedDoc = await User.findById(legacyShopper._id).select('+passwordHash +tokenVersion').lean();
+check('linking Google retires a password set before the address was proven', !linkedDoc.passwordHash && linkedDoc.googleId === 'g-legacy-shopper');
+check('…and bumps the token version so older sessions end', (linkedDoc.tokenVersion ?? 0) >= 1);
 
-const otherGoogle = await google(googleToken({ sub: 'g-someone-else', email: 'shopper.test@gmail.com' }));
+const otherGoogle = await google(googleToken({ sub: 'g-someone-else', email: 'legacy.shopper@gmail.com' }));
 check('a different Google account cannot take over a linked email', otherGoogle.status === 409);
-
-// demo@humovare.com: Google is not the authority for that domain.
-const notAuthority = await google(googleToken({ sub: 'g-demo', email: 'demo@humovare.com' }));
-check('Google cannot claim an account on a domain it does not host', notAuthority.status === 409);
-
-const googleOnlyPassword = await post('/api/auth/login', { email: 'google.shopper@gmail.com', password: 'anything-at-all1' });
-check('a Google-only account has no password to guess', googleOnlyPassword.status === 401);
-
-const setPasswordAttempt = await post(
-  '/api/auth/change-password',
-  { currentPassword: 'x', newPassword: 'Humovare@2026' },
-  againGoogle.json.data?.accessToken,
-);
-check('change-password explains Google-only accounts', setPasswordAttempt.status === 400 && /forgot password/i.test(setPasswordAttempt.json.message));
 
 await User.updateOne({ email: 'google.shopper@gmail.com' }, { isActive: false });
 const deactivatedGoogle = await google(googleToken({ sub: 'g-new-1', email: 'google.shopper@gmail.com' }));
 check('a deactivated account cannot sign in with Google', deactivatedGoogle.status === 403);
 
-setGoogleVerifier(null);
-
-// ── Summary ──────────────────────────────────────────────────────────────────
 // ── Signing out ends the session even after the access token has expired ──
 {
-  const signUp = await fetch(`${BASE}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Leaving Soon', email: 'leaving.soon@gmail.com', password: 'Humovare@2025' }),
-  });
-  const refreshCookie = (signUp.headers.get('set-cookie') || '').split(';')[0];
+  const signUp = await signInCustomer(BASE, { name: 'Leaving Soon', email: 'leaving.soon@gmail.com' });
+  const { refreshCookie } = signUp;
   // No access token: exactly what a sign-out after 15 idle minutes looks like.
   const out = await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: { Cookie: refreshCookie } });
   const after = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST', headers: { Cookie: refreshCookie } });
-  check('sign-out with only the refresh cookie revokes it', out.status === 200 && after.status === 401, `refresh ${after.status}`);
+  check('sign-out with only the refresh cookie revokes it', signUp.status === 201 && out.status === 200 && after.status === 401, `refresh ${after.status}`);
 }
+
+restoreGoogle();
 
 server.close();
 await disconnectDB();

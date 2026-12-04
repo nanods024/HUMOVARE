@@ -239,6 +239,8 @@ export interface AdminOrder {
     quantity: number;
     price: number;
     lineTotal: number;
+    /** Units checked back in from returns. */
+    returnedQuantity?: number;
   }[];
   shippingAddress: Record<string, string>;
   subtotal: number;
@@ -248,6 +250,8 @@ export interface AdminOrder {
   paymentMethod: 'COD' | 'ONLINE';
   paymentStatus: PaymentStatus;
   orderStatus: OrderStatus;
+  /** Money paid back through returns. */
+  refundedAmount?: number;
   statusHistory: { status: OrderStatus; note: string; at: string }[];
   shipment?: {
     carrier: string;
@@ -487,9 +491,14 @@ export interface StoreSettings {
 export interface DashboardData {
   range: { start: string; end: string; key: string };
   totals: {
+    /** Net of refunds. */
     revenue: number;
+    grossRevenue: number;
+    refunded: number;
     orders: number;
+    /** Net of returned units. */
     itemsSold: number;
+    itemsReturned: number;
     averageOrderValue: number;
     customers: number;
     newCustomers: number;
@@ -510,6 +519,52 @@ export interface DashboardData {
     shippingAddress: { name: string };
   }[];
   lowStock: { _id: string; name: string; slug: string; stock: number; thumbnail: CloudinaryImage | null }[];
+  returns?: { requested: number; inProgress: number; refundedAmount: number; itemsReturned: number };
+}
+
+// ── Returns ────────────────────────────────────────────────────────
+
+export type ReturnStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'PICKED_UP' | 'RECEIVED' | 'REFUNDED' | 'CANCELLED';
+export type RefundMethod = 'UPI' | 'BANK_TRANSFER' | 'PHONEPE' | 'CASH' | 'OTHER';
+
+export interface AdminReturn {
+  _id: string;
+  returnNumber: string;
+  order: string;
+  orderNumber: string;
+  user?: { _id: string; name: string; email: string } | null;
+  items: {
+    orderItemIndex: number;
+    name: string;
+    slug: string;
+    sku: string;
+    image: string;
+    size: string;
+    color: string;
+    quantity: number;
+    price: number;
+    amount: number;
+  }[];
+  reason: string;
+  note: string;
+  photos: { url: string; publicId: string }[];
+  status: ReturnStatus;
+  statusHistory: { status: ReturnStatus; note: string; at: string; by: 'customer' | 'admin' | 'system' }[];
+  itemsTotal: number;
+  pickup?: { carrier: string; trackingNumber: string; trackingUrl: string };
+  restocked: boolean;
+  receivedAt: string | null;
+  refund?: { amount: number; method: RefundMethod | ''; reference: string; refundedAt: string | null };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReturnStatusInput {
+  status: ReturnStatus;
+  note?: string;
+  pickup?: { carrier?: string; trackingNumber?: string; trackingUrl?: string };
+  restock?: boolean;
+  refund?: { amount: number; method: RefundMethod; reference?: string };
 }
 
 // ── Feedback ───────────────────────────────────────────────────────

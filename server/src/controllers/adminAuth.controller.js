@@ -250,44 +250,6 @@ export const changePassword = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: 'Password updated', data: sessionPayload(fresh, csrfToken) });
 });
 
-/** Same answer whether or not the email is an admin — nothing to enumerate. */
-export const forgotPassword = asyncHandler(async (req, res) => {
-  const admin = await adminAuthService.requestPasswordReset({ email: req.body.email });
-
-  await recordAudit({
-    req,
-    admin,
-    action: AUDIT_ACTIONS.ADMIN_PASSWORD_RESET_REQUESTED,
-    resource: 'adminUser',
-    resourceId: admin?._id ?? '',
-    description: admin
-      ? `Password reset link sent to ${admin.email}`
-      : `Password reset requested for ${maskEmail(req.body.email)} (no link sent)`,
-  });
-
-  return sendSuccess(res, {
-    message: 'If that email belongs to an admin account, a reset link is on its way. It expires in '
-      + `${env.adminSecurity.resetTokenMinutes} minutes.`,
-    data: null,
-  });
-});
-
-export const resetPassword = asyncHandler(async (req, res) => {
-  const admin = await adminAuthService.resetPasswordWithToken(req.body);
-  clearSessionCookies(res);
-
-  await recordAudit({
-    req,
-    admin,
-    action: AUDIT_ACTIONS.ADMIN_PASSWORD_RESET,
-    resource: 'adminUser',
-    resourceId: admin._id,
-    description: `${admin.email} reset their password from an emailed link`,
-  });
-
-  return sendSuccess(res, { message: 'Password updated. Sign in with your new password.', data: null });
-});
-
 /**
  * Public, and deliberately boring: if this answers 200 the network is not
  * blocked. A blocked network never reaches it — the IP guard in front of the

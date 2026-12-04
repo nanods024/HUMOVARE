@@ -95,24 +95,6 @@ export function useAuth() {
     [setSession, mergeGuestCart, queryClient],
   );
 
-  const login = useCallback(
-    async (payload: { email: string; password: string }) => {
-      const session = await authApi.login(payload);
-      await finishSignIn(session);
-      return session;
-    },
-    [finishSignIn],
-  );
-
-  const register = useCallback(
-    async (payload: { name: string; email: string; password: string; phone?: string }) => {
-      const session = await authApi.register(payload);
-      await finishSignIn(session);
-      return session;
-    },
-    [finishSignIn],
-  );
-
   const loginWithGoogle = useCallback(
     async (credential: string) => {
       const session = await authApi.google(credential);
@@ -141,9 +123,7 @@ export function useAuth() {
     status,
     isAuthenticated: status === 'authenticated',
     isLoading: status === 'loading' || status === 'idle',
-    login,
     loginWithGoogle,
-    register,
     logout,
   };
 }

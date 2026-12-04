@@ -18,6 +18,9 @@ const TYPE_LABELS: Record<string, string> = {
   ORDER_OUT_FOR_DELIVERY: 'Out for delivery',
   ORDER_DELIVERED: 'Delivered',
   ORDER_CANCELLED: 'Cancelled',
+  STORE_NEW_ORDER: 'Store alert · new order',
+  STORE_ORDER_CANCELLED: 'Store alert · cancelled',
+  STORE_RETURN_REQUESTED: 'Store alert · return requested',
 };
 
 const STATUS_TONES = {

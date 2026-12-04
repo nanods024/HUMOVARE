@@ -33,23 +33,6 @@ export const authLimiter = rateLimit({
   skipSuccessfulRequests: true,
 });
 
-/**
- * New accounts per network per hour. Counts successful sign-ups too (the
- * login limiter skips those), so one address cannot mint accounts in bulk.
- * Generous enough for shoppers sharing a mobile carrier's IP.
- */
-export const registerLimiter = rateLimit({
-  ...base,
-  windowMs: 60 * 60 * 1000,
-  max: 20,
-});
-
-export const passwordResetLimiter = rateLimit({
-  ...base,
-  windowMs: 60 * 60 * 1000,
-  max: 5,
-});
-
 /** Search runs a query per keystroke burst; cap it separately. */
 export const searchLimiter = rateLimit({
   ...base,
@@ -80,4 +63,4 @@ export const webhookLimiter = rateLimit({
   max: 300,
 });
 
-export default { apiLimiter, authLimiter, passwordResetLimiter, searchLimiter, writeLimiter, paymentLimiter, webhookLimiter };
+export default { apiLimiter, authLimiter, searchLimiter, writeLimiter, paymentLimiter, webhookLimiter };

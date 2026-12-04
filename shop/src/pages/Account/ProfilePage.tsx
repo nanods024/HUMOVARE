@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Package, MapPin, Heart, UserRound, KeyRound, ArrowUpRight, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { usersApi, authApi, getErrorMessage } from '@/api';
+import { usersApi, getErrorMessage } from '@/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { useSeo } from '@/hooks/useSeo';
 import { useAuthStore } from '@/store/authStore';
@@ -23,23 +23,7 @@ const profileSchema = z.object({
     .or(z.literal('')),
 });
 
-const passwordSchema = z
-  .object({
-    currentPassword: z.string().min(1, 'Enter your current password'),
-    newPassword: z
-      .string()
-      .min(8, 'Use at least 8 characters')
-      .regex(/[a-zA-Z]/, 'Include at least one letter')
-      .regex(/[0-9]/, 'Include at least one number'),
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
-
 type ProfileValues = z.infer<typeof profileSchema>;
-type PasswordValues = z.infer<typeof passwordSchema>;
 
 export function ProfilePage() {
   useSeo({ title: 'Profile', noindex: true });
@@ -75,19 +59,6 @@ export function ProfilePage() {
     onError: (error) => toast.error(getErrorMessage(error, 'Could not update your profile')),
   });
 
-  const passwordForm = useForm<PasswordValues>({ resolver: zodResolver(passwordSchema) });
-
-  const changePassword = useMutation({
-    mutationFn: authApi.changePassword,
-    onSuccess: () => {
-      passwordForm.reset();
-      toast.success('Password updated');
-    },
-    onError: (error) =>
-      passwordForm.setError('root', {
-        message: getErrorMessage(error, 'Could not change your password'),
-      }),
-  });
 
   const shortcuts = [
     { to: '/account/orders', label: 'Orders', icon: Package, hint: 'Track and review past orders' },
@@ -192,58 +163,15 @@ export function ProfilePage() {
         </AccountCard>
 
         <AccountCard
-          title="Change password"
-          description="Use at least 8 characters, with a letter and a number."
+          title="Sign-in"
+          description="Your account uses Google — there is no HUMOVARE password to remember or reset."
           icon={KeyRound}
-          headingId="password-heading"
+          headingId="signin-heading"
         >
-          <form
-            onSubmit={passwordForm.handleSubmit((values) =>
-              changePassword.mutate({
-                currentPassword: values.currentPassword,
-                newPassword: values.newPassword,
-              }),
-            )}
-            noValidate
-            className="space-y-5"
-          >
-            {passwordForm.formState.errors.root && (
-              <p role="alert" className="animate-fade-in rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
-                {passwordForm.formState.errors.root.message}
-              </p>
-            )}
-
-            <Input
-              label="Current password"
-              type="password"
-              autoComplete="current-password"
-              required
-              error={passwordForm.formState.errors.currentPassword?.message}
-              {...passwordForm.register('currentPassword')}
-            />
-
-            <Input
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              required
-              error={passwordForm.formState.errors.newPassword?.message}
-              {...passwordForm.register('newPassword')}
-            />
-
-            <Input
-              label="Confirm new password"
-              type="password"
-              autoComplete="new-password"
-              required
-              error={passwordForm.formState.errors.confirmPassword?.message}
-              {...passwordForm.register('confirmPassword')}
-            />
-
-            <Button type="submit" variant="outline" isLoading={changePassword.isPending} className="transition-all duration-300 hover:-translate-y-0.5">
-              Update password
-            </Button>
-          </form>
+          <p className="text-sm text-ink-muted">
+            You sign in with <span className="font-medium text-ink">{profile?.email}</span> through Google. To change
+            your password or two-step verification, manage it in your Google account.
+          </p>
         </AccountCard>
       </div>
     </div>
